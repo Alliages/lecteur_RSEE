@@ -1,15 +1,23 @@
+<div align="center">
+
+<img src="images/logo.svg" alt="Logo" width="120">
+
+[![Version](https://img.shields.io/badge/version-0.9.9-af1d29.svg)](CHANGELOG.md)
+[![Licence](https://img.shields.io/github/license/Alliages/lecteur_RSEE.svg)](LICENSE)
+[![Tout en local](https://img.shields.io/badge/traitement-100%25%20local-brightgreen.svg)](#confidentialité)
+[![Page](https://img.shields.io/badge/page-en%20ligne-ff6800.svg)](https://alliages.github.io/lecteur_RSEE/)
+
 # lecteur_RSEE
 
-Lecture seule d'un RSEE RE2020 (fichier XML) dans le navigateur.
+**Lecture seule d'un RSEE RE2020 (fichier XML) dans le navigateur.**
 
-**Outil en ligne : https://alliages.github.io/lecteur_RSEE/**
+[Outil en ligne](https://alliages.github.io/lecteur_RSEE/) · [Pour les utilisateurs](#pour-les-utilisateurs) · [Confidentialité](#confidentialité) · [Détails techniques](#détails-techniques) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
 ![Onglet Synthèse : arborescence du projet et écarts aux seuils réglementaires](docs/capture_synthese.png)
 
 *Capture réalisée avec un RSEE anonymisé (noms, adresses, SIRET et permis remplacés).*
 
-- [Pour les utilisateurs](#pour-les-utilisateurs) : ouvrir un RSEE et lire les résultats
-- [Détails techniques](#détails-techniques) : organisation du code, tests, contribution
+</div>
 
 ---
 
