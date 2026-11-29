@@ -31,10 +31,13 @@ const OngletGraphiques = (() => {
   let vueCourante = 0;
 
   // Objet tracé : une barre par entité (un bâtiment, une zone, ou chaque bâtiment du projet)
+  // logement : zone de logement, ou bâtiment dont toutes les zones le sont (classement de l'enveloppe)
   function entite(cle, noeud, lignes) {
     return {
       cle, nom: noeud.nom, indicateurs: noeud.indicateurs, impacts_lots: noeud.impacts_lots,
       lignes: lignes.filter((l) => l.contributeur === "composant"),
+      enveloppe: noeud.enveloppe || null,
+      logement: noeud.type === "zone" ? noeud.logement : noeud.zones.length > 0 && noeud.zones.every((z) => z.logement),
     };
   }
   const entiteBatiment = (b) => entite("b" + b.index, b, Composants.regrouper(b.zones.flatMap((z) => z.lignes)));
@@ -58,6 +61,7 @@ const OngletGraphiques = (() => {
   // Tableau des données d'un graphique, replié sous celui-ci (lecture sans la couleur)
   function tableauDonnees(tableau) {
     const details = creer("details", "donnees-graphique");
+    details.open = Boolean(tableau.ouvert);
     details.append(creer("summary", null, "Voir les données"));
     const { enveloppe, tbody } = creerTableau("tableau", tableau.colonnes.map((c, i) => (i ? [c, "nombre"] : c)));
     for (const ligne of tableau.lignes) {
@@ -154,8 +158,17 @@ const OngletGraphiques = (() => {
         suite.append(creer("p", "note", spec.message));
         return;
       }
-      zone.classList.add("avec-trace");
-      Plotly.react(zone, spec.traces, spec.layout, TracesGraphiques.CONFIG);
+      if (spec.traces) {
+        zone.classList.add("avec-trace");
+        // Lecteurs d'écran : le graphique est une image nommée, ses SVG ne sont pas lus
+        // (axes et étiquettes en vrac) ; les chiffres sont dans le tableau « Voir les données »
+        Plotly.react(zone, spec.traces, spec.layout, TracesGraphiques.CONFIG).then(() => {
+          for (const svg of zone.querySelectorAll("svg")) svg.setAttribute("aria-hidden", "true");
+        });
+        zone.setAttribute("role", "img");
+        zone.setAttribute("aria-label", `Graphique : ${def.titre}.` +
+          (spec.tableau ? " Chiffres dans le tableau « Voir les données » sous le graphique." : ""));
+      }
       legende.replaceChildren(...(spec.legende ? [legendeContributeurs(spec.legende)] : []));
       if (spec.cartes) suite.append(cartesMacroLots(spec.cartes));
       for (const n of spec.notes || []) suite.append(creer("p", "note", n));

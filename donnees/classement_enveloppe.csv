@@ -1,0 +1,22 @@
+﻿cle;famille;indicateur;unite;decimales;sens;performant;moyen;faible;source;remarque
+shab;Forme;Surface habitable;m²;0;;;;;;SHAB des groupes (SU hors habitation)
+volume;Forme;Volume habitable;m³;0;;;;;;
+surface_deperditive;Forme;Surface déperditive;m²;0;;;;;;parois opaques et baies décrites dans le RSET (les parois adiabatiques n'y sont pas)
+compacite;Forme;Compacité (surface déperditive / surface habitable);m²/m²;2;;;;;;
+baies_sur_shab;Forme;Baies / surface habitable;%;0;;;;;;
+baies_sur_facades;Forme;Baies / façades;%;0;;;;;;baies verticales / (baies verticales + murs)
+u_moyen;Forme;U moyen de l'enveloppe;W/m².K;2;;;;;;"(Σ U.A des parois et des baies + Σ ψ.l) / surface déperditive, sans protection ni coefficient b ; proche de l'Ubât"
+uw;Baies;Uw des baies;W/m².K;2;bas = performant;1,2;1,3;1,4;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;
+sw_e;Baies;Sw été (sans protection);-;2;bas = performant;0,35;0,4;0,45;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;"bas = performant en été seulement ; en hiver, un Sw élevé est préférable"
+sw_c;Baies;Sw hiver (sans protection);-;2;haut = performant;;;;;"haut = performant en hiver (apports solaires gratuits) ; absent des typologies de l'explorateur"
+tl;Baies;Transmission lumineuse;-;2;haut = performant;0,55;0,5;0,45;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;
+sw_protege;Baies;Facteur solaire, protection baissée;-;2;bas = performant;0,03;0,07;0,1;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;"bas = performant en été seulement ; en hiver, un Sw élevé est préférable"
+uw_protege;Baies;Uw, protection baissée;W/m².K;2;bas = performant;1,05;1,1;1,25;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;
+ratio_ouverture_max;Baies;Part ouvrante des baies (ratio d'ouverture max);-;2;haut = performant;0,8;0,78;0,64;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;ratio d'ouverture maximale de la baie
+u_mur;Parois;U des murs;W/m².K;2;bas = performant;0,25;0,3;0,35;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;
+u_toiture;Parois;U de la toiture;W/m².K;2;bas = performant;0,12;0,15;0,18;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;
+u_plancher_bas;Parois;U du plancher bas;W/m².K;2;bas = performant;0,18;0,22;0,26;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;
+psi_moyen;Parois;Ponts thermiques (ψ moyen, tous ponts);W/m.K;2;bas = performant;0,12;0,22;0,27;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;tous ponts thermiques confondus (pas seulement les planchers)
+ventilation_m3h_m2;Air;Ventilation (par m² habitable);m³/h.m²;1;haut = performant;1,5;1,4;1,2;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;
+permeabilite_q4pa;Air;Perméabilité à l'air Q4Pa-surf;m³/h.m²;2;bas = performant;0,7;0,8;0,9;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;
+inertie_quotidienne;Inertie;Inertie quotidienne;classe;;haut = performant;très lourde;lourde;lourde;typologies_logements.csv (explorateur_Bbio_DH), 6 opérations de logements;"classes Th-I ; « personnalisée » convertie via cmq_surf et amq_surf"

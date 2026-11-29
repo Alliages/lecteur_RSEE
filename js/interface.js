@@ -102,6 +102,14 @@
       else o.removeAttribute("aria-current");
     }
     afficherVue();
+    annoncer(`Onglet ${REGLAGES.titres_onglets[nom]} affiché.`);
+  }
+
+  // Message lu par les lecteurs d'écran (zone #annonce, invisible à l'écran).
+  // Vidée puis remplie au tour suivant : un même texte est annoncé de nouveau.
+  function annoncer(texte) {
+    el.annonce.textContent = "";
+    requestAnimationFrame(() => { el.annonce.textContent = texte; });
   }
 
   // État initial : aucun fichier ouvert (l'arborescence est vidée)
@@ -159,6 +167,7 @@
       el.infoFichier.append(document.createTextNode(" Fichier volumineux : l'affichage peut être lent."));
     }
     construireArbre();
+    annoncer(`${fichier.name} ouvert. ${el.infoFichier.textContent}`);
 
     function echec(texteErreur) {
       OngletGraphiques.liberer();

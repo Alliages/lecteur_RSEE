@@ -25,9 +25,11 @@ Seule liste de suivi du projet. Cocher au fil des versions et reporter dans CHAN
 - [ ] Calcul des seuils : un RSEE de test (RSET 2021.E1.0.0) s'écarte de 0,4 % de la formule, signalé à l'écran
 - [ ] Phase du projet : le code 5 apparaît dans 7 RSEE de test sur 14 mais pas dans la liste des phases (1 à 4), il reste affiché « code 5 »
 - [ ] Repères du label biosourcé (15, 25, 45 kg C/m²) : vérifier s'ils dépendent de l'usage
+- [ ] Seuil Ic d'un PC déposé à partir de 2025 : dans les 15 RSEE de test (tous déposés avant 2025), `ic_construction_max` est celui du jalon 2022. À vérifier sur un RSEE plus récent : le moteur donne-t-il alors le seuil du jalon du PC ? 8 RSEE sur 15 ont un dépôt au 1er janvier 2022, probable valeur par défaut
 - [ ] Écart entre somme des phases et Ic composants dans 3 RSEE de test sur 14 (de 0,8 à 1,5 %) : origine trouvée, un sous-lot par fichier (9.1 ou 8.7) a un Ic sans aucune phase. Reste à décider si ces sous-lots s'ajoutent au total de leur lot
 
 ## À corriger
+- [x] Synthèse : grille des écarts aux seuils qui déborde de sa carte entre 950 et 1100 px de large (0.9.10)
 - [x] Onglets à vue large (Indicateurs, Composants, Graphiques) : à 1360 px, les cartes de l'arborescence débordent sur le détail et masquent le début des tableaux (présent depuis au moins la 0.8.12)
 
 ## 0.8.x — socle (outil non fonctionnel)
@@ -59,6 +61,7 @@ Seule liste de suivi du projet. Cocher au fil des versions et reporter dans CHAN
 - [x] Synthèse visuelle conforme / non conforme, écarts et risques (marge < 10 %, < 5 %)
 - [x] Calcul des seuils en tête de page et lien vers l'outil Seuils RE2020
 - [x] Composition de l'Ic présentée comme une somme
+- [x] Jalon RE2020 applicable (RE2022 à RE2031) d'après la date de dépôt du PC, seuils Ic du jalon quand le RSEE les donne, niveau atteint par l'Ic construction (0.9.14)
 
 ### Composants
 - [x] Tableau de tous les composants : nom, quantité, unité, contributeur, lot / sous-lot, fiche (type, id, nom), DVE
@@ -81,6 +84,13 @@ Ordre : contributeurs, lots, écarts aux seuils, sous-lots, types de fiches, nat
 - [x] Écart aux 6 seuils réglementaires en % : Bbio, Cep, Cep,nr, DH, Ic construction, Ic énergie (G7, lien avec la synthèse conforme / non conforme)
 - [x] StockC face aux niveaux du label bâtiment biosourcé (15, 25, 45 kg C/m²) (G8)
 - [x] Logo du HUB en haut à droite de chaque graphique, titres et « Voir les données » en noir, tableau de données en jaune HUB
+- [x] Enveloppe face aux logements de référence : indicateurs lus dans les entrées du RSET (baies, parois, ponts thermiques, air, inertie, forme), situés entre les niveaux performant / moyen / faible de l'explorateur Bbio / DH (0.9.12)
+- [ ] Niveaux de classement à renseigner dans `donnees/classement_enveloppe.csv` : surface habitable, volume, surface déperditive, compacité, baies / surface habitable, baies / façades, U moyen, Sw hiver
+
+### Accessibilité et finitions
+- [x] Titre principal `h1`, annonces aux lecteurs d'écran (fichier ouvert, onglet affiché), liens vers un nouvel onglet signalés (0.9.10)
+- [x] Couleurs de la feuille de style toutes en variables, liserés décoratifs retirés (0.9.10)
+- [x] Graphiques nommés pour les lecteurs d'écran, noms de projet sans espace non tronqués sur mobile, cibles de ~44 px au doigt (0.9.16)
 
 ## Plus tard (idées)
 - [ ] Histogramme multi-indicateurs : en attente de la validation de `donnees/indicateurs_acv_RSEE.csv`
@@ -90,6 +100,7 @@ Ordre : contributeurs, lots, écarts aux seuils, sous-lots, types de fiches, nat
 - [ ] Contrôle des combinaisons de versions Datas_Comp / RSET / RSEnv selon la date de dépôt du PC (tableaux de la page du ministère)
 - [ ] Export CSV du tableau des composants
 - [ ] Impression / PDF via feuille de style d'impression
+- [ ] Seuils des jalons 2025, 2028 et 2031 quand le RSEE ne les donne pas (4 RSEE de test sur 15 les donnent) : estimation simplifiée depuis la 0.9.18 (seul l'Ic max moyen change). Reste à recalculer Mi DED par jalon (seule cause des écarts jusqu'à +27 %), contrôlé sur les 4 RSEE qui les donnent. Le jalon applicable et le niveau atteint sont déjà affichés quand le RSEE donne ces seuils (0.9.14)
 - [ ] Comparaison de deux RSEE (variantes) ; avec plusieurs RSEE, graphiques statistiques (G4 médiane par matériau de structure, quartiles de G5)
 
 

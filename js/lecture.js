@@ -4,7 +4,7 @@
    construction du modèle (projet / bâtiments / zones / parcelles),
    rattachement des indicateurs (RSEnv : Ic ; RSET : Bbio, Cep, DH),
    informations administratives (Datas_Comp), composants et services,
-   impacts par lot et sous-lot.
+   impacts par lot et sous-lot, indicateurs d'enveloppe (js/enveloppe.js).
    Aucun recalcul réglementaire : on ne fait que lire les valeurs du RSEE.
 
    Organisation d'un RSEE (racine <projet>) :
@@ -688,10 +688,13 @@ const LectureRSEE = (() => {
     const thermique = indicateursRSET(racine);
     const entreesSeuils = parametresSeuils(racine);
     const ascenseurs = ascenseursRSET(racine);
+    // Indicateurs d'enveloppe (entrées du RSET), par bâtiment et par zone : js/enveloppe.js
+    const enveloppe = EnveloppeRSET.lire(racine, REGLAGES.blocs.energie);
     const alertesIndicateurs = [];
     for (const b of modele.batiments) {
       b.informations = admin.batiments[b.index] || {};
       b.nb_ascenseurs = ascenseurs[b.index] ?? null;
+      b.enveloppe = enveloppe.batiments[b.index] || null;
       b.impacts_lots = envi.lots_batiments[b.index] || {};
       b.indicateurs = indicateursDe(
         envi.batiments[b.index],
@@ -706,6 +709,7 @@ const LectureRSEE = (() => {
         z.modulation = thermique.modulations[z.index] || { bbio: [], cep: [] };
         z.parametres_seuils = entreesSeuils[z.index] || {};
         z.impacts_lots = envi.lots_zones[z.index] || {};
+        z.enveloppe = enveloppe.zones[z.index] || null;
         z.indicateurs = indicateursDe(
           envi.zones[z.index],
           thermique.zones[z.index],
@@ -713,6 +717,14 @@ const LectureRSEE = (() => {
         );
       }
     }
+
+    // Jalon RE2020 du PC, reporté sur chaque bâtiment et zone pour le choix du seuil Ic
+    modele.jalon = EvaluationIndicateurs.jalonApplicable(modele.informations.operation.date_depot_pc);
+    for (const b of modele.batiments) {
+      for (const n of [b, ...b.zones]) n.indicateurs.jalon_pc = modele.jalon?.annee ?? null;
+    }
+    // Seuils Ic construction des jalons estimés quand le RSEE ne les donne pas (js/seuils.js)
+    CalculSeuils.estimerJalons(modele.batiments);
 
     // Groupes DH qu'aucune zone affichée ne reçoit (zone absente du modèle)
     const zonesLues = new Set(modele.batiments.flatMap((b) => b.zones.map((z) => z.index)));

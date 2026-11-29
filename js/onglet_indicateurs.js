@@ -8,7 +8,7 @@
 
 const OngletIndicateurs = (() => {
   const {
-    ESP, UNITE_IC, LIBELLES_STATUT, SYMBOLES_STATUT, el, formatNombre, formatSigne, pluriel, creer,
+    ESP, UNITE_IC, LIBELLES_STATUT, SYMBOLES_STATUT, el, nouvelOnglet, formatNombre, formatSigne, formatDate, pluriel, creer,
     creerTableau, niveauxMarge, logoNiveau, legendeMarges, legendeFamilles, section,
   } = Commun;
 
@@ -115,7 +115,8 @@ const OngletIndicateurs = (() => {
     chiffres.append(valeur, creer("span", "unite", ev.def.unite));
     carte.append(chiffres);
     carte.append(creer("p", "seuil-texte",
-      "Seuil" + ESP + ": " + (ev.seuil === null ? "non renseigné" : `${formatNombre(ev.seuil, ev.def.decimales)}${ESP}${ev.def.unite}`)));
+      "Seuil" + ESP + ": " + (ev.seuil === null ? "non renseigné" : `${formatNombre(ev.seuil, ev.def.decimales)}${ESP}${ev.def.unite}`) +
+      (ev.seuil_jalon ? ` (${EvaluationIndicateurs.libelleJalon(ev.seuil_jalon)})` : "")));
     carte.append(jauge(ev.valeur, ev.seuil, niveau));
 
     const ecartTexte = texteEcart(ev);
@@ -123,9 +124,8 @@ const OngletIndicateurs = (() => {
     if (ev.par_occupant !== null && ev.par_occupant !== undefined) {
       carte.append(creer("p", "note", `Par occupant${ESP}: ${formatNombre(ev.par_occupant)}${ESP}${INDICATEURS.unite_occupant}`));
     }
-    if (ev.jalons && ev.jalons.length) {
-      const texte = ev.jalons.map((j) => `${j.annee} : ${formatNombre(j.seuil, ev.def.decimales)}`).join(" · ");
-      carte.append(creer("p", "note", "Seuils à venir — " + texte));
+    if (ev.jalon_absent) {
+      carte.append(creer("p", "note", `Seuil de ${EvaluationIndicateurs.libelleJalon(Etat.modele.jalon.annee)} absent du RSEE : seuil du RSEE affiché.`));
     }
     return carte;
   }
@@ -136,7 +136,7 @@ const OngletIndicateurs = (() => {
     const absentes = evaluations.filter((e) => e.statut === "absent");
     const bandeau = creer("div", "verdict verdict-" + (depassees.length ? "depasse" : "conforme"));
     const symbole = creer("span", "verdict-symbole", depassees.length ? "✕" : "✓");
-    const corps = creer("div");
+    const corps = creer("div", "verdict-corps");
     corps.append(creer("p", "verdict-titre", titre));
     let message;
     if (depassees.length) {
@@ -301,9 +301,7 @@ const OngletIndicateurs = (() => {
     }
     const lien = creer("a", "lien-outil", "Recalculer dans l'outil Seuils RE2020 ↗");
     lien.href = CalculSeuils.lienOutil(zone, batiment, Etat.modele.informations);
-    lien.target = "_blank";
-    lien.rel = "noopener noreferrer";
-    details.append(lien);
+    details.append(nouvelOnglet(lien));
     return details;
   }
 
@@ -422,6 +420,172 @@ const OngletIndicateurs = (() => {
     return g;
   }
 
+  /* ---------- Jalons RE2020 ---------- */
+
+  const DEF_IC_CONSTRUCTION = INDICATEURS.exigences.find((d) => d.cle === "ic_construction");
+  const DEF_IC_ENERGIE = INDICATEURS.exigences.find((d) => d.cle === "ic_energie");
+  const libelleJalon = EvaluationIndicateurs.libelleJalon;
+
+  // Jalon applicable d'après la date de dépôt du PC, et seuil Ic retenu pour les verdicts
+  function texteJalonApplicable(noeuds) {
+    const j = Etat.modele.jalon;
+    if (!j) return "Jalon applicable : non déterminé, date de dépôt du PC absente du RSEE. Les verdicts Ic portent sur le seuil du RSEE.";
+    let t = `Jalon applicable : ${libelleJalon(j.annee)} (PC déposé le ${formatDate(j.date)}).`;
+    if (j.par_defaut) t += " Cette date est souvent la valeur par défaut des logiciels : jalon à vérifier.";
+    if (j.annee > INDICATEURS.jalons[0]) {
+      const absent = noeuds.some((n) => EvaluationIndicateurs.evaluerTout(n.indicateurs).some((e) => e.jalon_absent));
+      t += absent
+        ? ` Le RSEE ne donne pas les seuils de ce jalon : les verdicts Ic portent sur le seuil du RSEE (celui de ${libelleJalon(INDICATEURS.jalons[0])} dans les RSEE de test).`
+        : " Les verdicts Ic portent sur les seuils de ce jalon.";
+    }
+    return t;
+  }
+
+  const NOTE_JALONS_ABSENTS = "Ce RSEE ne donne pas les seuils Ic de chaque jalon (balises ic_construction_max_2025…, écrites par certains logiciels seulement) et son usage ne permet pas de les estimer : niveau atteint non calculable.";
+
+  // Niveau atteint par l'Ic construction, en toutes lettres (« estimation » si les seuils sont estimés)
+  function texteAtteint(n) {
+    if (!n.disponible) return "non calculable";
+    const texte = n.atteint === null ? `aucun (${libelleJalon(INDICATEURS.jalons[0])} dépassé)` : libelleJalon(n.atteint);
+    return n.estime ? texte + " (estimation)" : texte;
+  }
+
+  // Seuil estimé pour ce jalon ? (celui du jalon du RSEE est le seuil du RSEE, pas une estimation)
+  const estimeAuJalon = (n, ind, annee) => n.estime && annee !== ind.ic_construction_max_estime.jalon_rsee;
+
+  // Seuil d'un jalon affiché : « ≈ » devant un seuil estimé
+  const texteSeuilJalon = (seuil, estime, d) => (seuil === null ? "–" : (estime ? "≈" + ESP : "") + formatNombre(seuil, d));
+
+  // Encadré expliquant l'estimation des seuils des jalons (le RSEE ne les donne pas)
+  function noteEstimation(estimation) {
+    const ligne = REGLAGES_SEUILS.ic_construction_maxmoyen_jalons.find((l) => l.usage === estimation.usage);
+    const serie = ligne ? " : " + ligne.valeurs.map((v) => (v === null ? "–" : formatNombre(v))).join(" → ") + ESP + UNITE_IC : "";
+    const note = creer("div", "note-encadree note-estimation");
+    note.append(
+      creer("p", "titre-estimation", "Seuils des jalons estimés : le RSEE ne les donne pas"),
+      creer("p", null,
+        `Estimation simplifiée : seul l'Ic construction max moyen change d'un jalon à l'autre (arrêté du 4 août 2021, usage « ${estimation.usage} »${serie}). ` +
+        "Toutes les autres modulations restent celles du RSEE. Seuil estimé = seuil du RSEE − (max moyen du RSEE − max moyen du jalon) × (1 + Mi combles + Mi surf)" +
+        (estimation.jalon_rsee ? `. ${libelleJalon(estimation.jalon_rsee)} : seuil du RSEE, non estimé.` : ".")),
+      creer("p", null,
+        `Mi DED, qui change aussi avec le jalon, n'est pas recalculé. Sur les ${REGLAGES_SEUILS.precision_estimation.texte}. ` +
+        "Un seuil surestimé rend le niveau atteint optimiste. Les verdicts restent calculés sur le seuil du RSEE.")
+    );
+    return note;
+  }
+
+  // Symbole et libellé (lu par les lecteurs d'écran) d'un seuil respecté ou dépassé
+  function pastilleJalon(respecte) {
+    const statut = respecte === null ? "absent" : respecte ? "conforme" : "depasse";
+    const p = creer("span", "statut statut-" + statut);
+    p.append(creer("span", "symbole", SYMBOLES_STATUT[statut]), creer("span", "visuellement-cache", LIBELLES_STATUT.information[statut]));
+    return p;
+  }
+
+  // Échelle des jalons de l'Ic construction : une marche par jalon (seuil, respecté ou dépassé),
+  // la marche du niveau atteint mise en avant, puis l'écart au jalon suivant
+  function echelleIcConstruction(ind) {
+    const n = EvaluationIndicateurs.niveauJalons(ind);
+    const valeur = ind.ic_construction;
+    const d = DEF_IC_CONSTRUCTION.decimales;
+    const bloc = creer("div", "jalons-ic");
+    const tete = creer("p", "jalons-tete");
+    tete.append(
+      creer("span", "jalons-valeur", `Ic construction${ESP}: ${formatNombre(valeur, d)}${ESP}${UNITE_IC}`),
+      creer("span", "jalons-niveau" + (n.atteint === null ? " aucun" : ""),
+        (n.estime ? "Niveau atteint (estimation)" : "Niveau atteint") + ESP + ": " + (n.atteint === null ? `aucun (${libelleJalon(INDICATEURS.jalons[0])} dépassé)` : libelleJalon(n.atteint)))
+    );
+    const marches = creer("ol", "marches-jalons");
+    for (const j of n.jalons) {
+      const seuil = EvaluationIndicateurs.seuilJalon(DEF_IC_CONSTRUCTION, ind, j.annee, true);
+      const estime = estimeAuJalon(n, ind, j.annee);
+      const li = creer("li", "marche " + (j.respecte ? "respecte" : "depasse") + (j.annee === n.atteint ? " atteint" : "") + (estime ? " estime" : ""));
+      const etiquette = creer("span", "marche-jalon", libelleJalon(j.annee));
+      if (Etat.modele.jalon?.annee === j.annee) etiquette.append(creer("span", "marche-applicable", "applicable"));
+      li.append(
+        etiquette,
+        creer("span", "marche-seuil", `seuil ${texteSeuilJalon(seuil, estime, d)}` + (estime ? " (estimé)" : n.estime ? " (RSEE)" : "")),
+        creer("span", "marche-statut", `${SYMBOLES_STATUT[j.respecte ? "conforme" : "depasse"]} ${j.respecte ? "respecté" : "dépassé"}`)
+      );
+      if (j.annee === n.atteint) li.append(creer("span", "marche-atteint", "niveau atteint"));
+      marches.append(li);
+    }
+    bloc.append(tete, marches);
+    const suivant = n.jalons.find((j) => !j.respecte);
+    if (suivant) {
+      const seuil = EvaluationIndicateurs.seuilJalon(DEF_IC_CONSTRUCTION, ind, suivant.annee, true);
+      bloc.append(creer("p", "jalons-ecart",
+        `Pour ${libelleJalon(suivant.annee)}${estimeAuJalon(n, ind, suivant.annee) ? " (seuil estimé)" : ""} : ${estimeAuJalon(n, ind, suivant.annee) ? "environ " : ""}${formatNombre(valeur - seuil, d)}${ESP}${UNITE_IC} à gagner (${formatSigne(((seuil - valeur) / valeur) * 100, 1)}${ESP}%).`));
+    } else {
+      bloc.append(creer("p", "jalons-ecart", `Sous le seuil de ${libelleJalon(INDICATEURS.jalons.at(-1))}, dernier jalon.`));
+    }
+    return bloc;
+  }
+
+  // Ic énergie, pour information : seuil de chaque jalon et verdict
+  function ligneIcEnergie(ind) {
+    const v = ind.ic_energie;
+    const d = DEF_IC_ENERGIE.decimales;
+    if (v === null || v === undefined) return null;
+    const parties = INDICATEURS.jalons.map((a) => {
+      const s = EvaluationIndicateurs.seuilJalon(DEF_IC_ENERGIE, ind, a);
+      return s === null ? null : `${libelleJalon(a)} ${formatNombre(s, d)} ${SYMBOLES_STATUT[v <= s ? "conforme" : "depasse"]}`;
+    });
+    if (parties.includes(null)) return null;
+    return creer("p", "note", `Ic énergie (${formatNombre(v, d)}), pour information${ESP}: ${parties.join(" · ")}. Pas de jalon 2031 pour l'Ic énergie : le seuil 2028 s'applique ensuite.`);
+  }
+
+  // Bâtiment ou zone : jalon applicable, puis échelle des jalons de l'Ic construction
+  function sectionJalons(noeud) {
+    const ind = noeud.indicateurs;
+    const carte = creer("div", "carte carte-jalons");
+    carte.append(creer("p", "jalon-applicable", texteJalonApplicable([noeud])));
+    const niveau = EvaluationIndicateurs.niveauJalons(ind);
+    if (!niveau.disponible) carte.append(creer("p", "note", NOTE_JALONS_ABSENTS));
+    else {
+      if (niveau.estime) carte.append(noteEstimation(ind.ic_construction_max_estime));
+      carte.append(echelleIcConstruction(ind));
+      const energie = ligneIcEnergie(ind);
+      if (energie) carte.append(energie);
+      carte.append(creer("p", "note", `${niveau.estime ? "Seuils marqués ≈ estimés, les autres lus dans le RSEE" : "Seuils lus dans le RSEE"}, en ${UNITE_IC}. Niveau atteint : dernier jalon dont le seuil Ic construction est respecté, ainsi que ceux des jalons précédents.`));
+    }
+    return [section("Jalons RE2020", carte)];
+  }
+
+  // Projet : niveau atteint par l'Ic construction de chaque bâtiment
+  function sectionJalonsProjet(batiments) {
+    const carte = creer("div", "carte carte-jalons");
+    carte.append(creer("p", "jalon-applicable", texteJalonApplicable(batiments)));
+    const niveaux = batiments.map((b) => EvaluationIndicateurs.niveauJalons(b.indicateurs));
+    if (!niveaux.some((n) => n.disponible)) {
+      carte.append(creer("p", "note", NOTE_JALONS_ABSENTS));
+      return [section("Jalons RE2020", carte)];
+    }
+    const d = DEF_IC_CONSTRUCTION.decimales;
+    const estimation = batiments.find((b, i) => niveaux[i].estime);
+    if (estimation) carte.append(noteEstimation(estimation.indicateurs.ic_construction_max_estime));
+    const { enveloppe, tbody } = creerTableau("tableau tableau-jalons", [
+      ["Bâtiment", null, "carbone"], ["Ic construction", "nombre", "carbone"],
+      ...INDICATEURS.jalons.map((a) => [Etat.modele.jalon?.annee === a ? `${libelleJalon(a)} (applicable)` : libelleJalon(a), "nombre", "carbone"]),
+      ["Niveau atteint", null, "carbone"],
+    ]);
+    batiments.forEach((b, i) => {
+      const tr = creer("tr");
+      tr.append(creer("th", null, b.nom), creer("td", "nombre", formatNombre(b.indicateurs.ic_construction, d)));
+      for (const j of niveaux[i].jalons) {
+        const seuil = EvaluationIndicateurs.seuilJalon(DEF_IC_CONSTRUCTION, b.indicateurs, j.annee, true);
+        const td = creer("td", "nombre cellule-jalon");
+        if (seuil !== null) td.append(document.createTextNode(texteSeuilJalon(seuil, estimeAuJalon(niveaux[i], b.indicateurs, j.annee), d) + " "));
+        td.append(pastilleJalon(j.respecte));
+        tr.append(td);
+      }
+      tr.append(creer("td", "niveau-atteint", texteAtteint(niveaux[i])));
+      tbody.append(tr);
+    });
+    carte.append(enveloppe, creer("p", "note", `Seuils Ic construction lus dans le RSEE (≈ : estimés), en ${UNITE_IC}. Niveau atteint : dernier jalon respecté, ainsi que les précédents. Détail en sélectionnant un bâtiment.`));
+    return [section("Jalons RE2020", carte)];
+  }
+
   // Heures d'inconfort de chaque groupe, lues dans le RSET (mêmes colonnes que la fiche PDF).
   // groupes : groupes_dh du nœud ; nomGroupe : libellé de la ligne
   function tableauInconfort(groupes, nomGroupe) {
@@ -509,6 +673,7 @@ const OngletIndicateurs = (() => {
         });
         blocs.push(
           ajouterRisques(bandeau, liste),
+          ...(Etat.modele.rset_seul ? [] : sectionJalonsProjet(batiments)),
           section("Calcul des seuils", calculSeuils(entrees, entrees.length > 1, avecPlusieursZones(batiments))),
           section("Écarts aux seuils", legendeFamilles(), legendeMarges(niveauxMarge("reglementaire")), tableauProjet(),
             creer("p", "note", "Écart = (valeur − seuil) / seuil ; valeur / seuil en dessous. DH : groupe le plus proche de son seuil. Détail en sélectionnant un bâtiment. Unités : Ic en " + UNITE_IC + ", Bbio en points, Cep et Cep,nr en kWhep/m²/an, DH en °C.h.")),
@@ -524,6 +689,7 @@ const OngletIndicateurs = (() => {
         const entrees = noeud.zones.map((z) => ({ zone: z, batiment: noeud, titre: z.nom }));
         blocs.push(
           ajouterRisques(bandeauVerdict(evaluations, noeud.nom, "reglementaire"), liste),
+          ...(Etat.modele.rset_seul ? [] : sectionJalons(noeud)),
           section("Calcul des seuils", calculSeuils(entrees, false, noeud.zones.length > 1)),
           section("Risques", listeRisques(liste, false, "reglementaire")),
           section("Exigences réglementaires", legendeFamilles(), grilleExigences(evaluations, "reglementaire")),
@@ -542,6 +708,7 @@ const OngletIndicateurs = (() => {
           creer("p", "note note-encadree",
             "Les exigences Ic, Bbio et Cep s'appliquent au bâtiment" + (parent ? " « " + parent.nom + " »" : "") +
             " : les valeurs de zone sont données pour information. L'exigence DH s'applique à chaque groupe."),
+          ...(Etat.modele.rset_seul ? [] : sectionJalons(noeud)),
           section("Calcul des seuils", calculSeuils([{ zone: noeud, batiment: parent, titre: noeud.nom }], false, false)),
           section("Risques", listeRisques(liste, false, "information")),
           section("Valeurs de la zone", legendeFamilles(), grilleExigences(evaluations, "information")),

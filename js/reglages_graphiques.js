@@ -41,6 +41,7 @@ const REGLAGES_GRAPHIQUES = {
     natures: { minimum: 460, base: 260, ligne: 34, marges: { l: 10, r: 70, t: 40, b: 60 } },
     ecarts: { hauteur: 420, marges: { l: 10, r: 30, t: 40, b: 50 } },
     stock: { base: 230, ligne: 44, marges: { l: 10, r: 30, t: 76, b: 50 } },
+    enveloppe: { base: 90, ligne: 46, ligne_etroite: 58, legende: 40, marges: { l: 10, r: 20, t: 40, b: 30 } },
   },
 
   // Bibliothèque de graphiques, chargée à la première ouverture de l'onglet
@@ -155,6 +156,18 @@ const REGLAGES_GRAPHIQUES = {
     { cle: "ic_construction", libelle: "Ic construction", couleur: "#283246" },
     { cle: "ic_energie", libelle: "Ic énergie", couleur: "#55739B" },
   ],
+
+  // Enveloppe face aux logements de référence (js/enveloppe.js, niveaux : js/classement_enveloppe.js)
+  enveloppe: {
+    // Fond de la réglette, par niveau de classement (clés de EnveloppeRSET.NIVEAUX)
+    fonds: { bon: "#A0C8B9", plutot_bon: "#D9E9E3", plutot_faible: "#FFCCC0", faible: "#FF9994" },
+    // Points : un seul bâtiment ou zone, puis un par bâtiment pour le projet
+    point_seul: "#283246",
+    points: ["#283246", "#FF554B", "#5F8C82", "#55739B", "#FA9600", "#A51C00", "#476961", "#AAAAB2"],
+    // Bornes de la réglette (1 = performant, 2 = moyen, 3 = faible) ; au-delà, le point est posé au bord
+    position_min: 0.2,
+    position_max: 3.8,
+  },
 
   // StockC : repères du label bâtiment biosourcé
   stock_c: {

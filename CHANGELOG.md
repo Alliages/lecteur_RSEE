@@ -1,5 +1,97 @@
 # CHANGELOG — lecteur_RSEE
 
+## 0.9.18 — 2026-11-29
+
+Jalons RE2020 : seuils Ic construction estimés quand le RSEE ne les donne pas (11 RSEE de test sur 15).
+
+- Estimation simplifiée, signalée en toutes lettres : seul l'Ic construction max moyen change d'un
+  jalon à l'autre (tableau de l'arrêté du 4 août 2021 par usage, dans `js/reglages_seuils.js`) ;
+  toutes les autres modulations restent celles du RSEE.
+  Seuil estimé = seuil du RSEE − (max moyen du RSEE − max moyen du jalon) × (1 + Mi combles + Mi surf).
+  Bâtiment : seuil du RSEE + moyenne des écarts de ses zones pondérée par la Sref.
+- Usage retrouvé par son code (maison, collectif, bureaux), sinon par l'Ic max moyen lu dans le
+  RSEE ; le jalon de cette valeur est celui du seuil du RSEE, affiché sans « ≈ ».
+- Précision mesurée sur les 4 RSEE de test qui donnent les seuils exacts : juste à 0,1 % près pour
+  6 zones sur 10, de −4,8 % à +27 % pour les autres, surtout parce que Mi DED change avec le jalon
+  et n'est pas recalculé. Cette précision est affichée sous l'estimation et contrôlée par les tests.
+- Affichage : encadré « Seuils des jalons estimés », seuils précédés de « ≈ », marches en
+  pointillés, « Niveau atteint (estimation) ». Les verdicts restent calculés sur le seuil du RSEE.
+- Tests : estimation comparée à une lecture Python indépendante, précision annoncée recalculée,
+  marquage des seuils estimés.
+
+## 0.9.16 — 2026-11-29
+
+Accessibilité et écrans étroits (suite de l'audit du 29/11).
+
+- Onglet Indicateurs (bandeau de verdict) et Synthèse (en-tête du détail) : le nom du projet passe
+  à la ligne au lieu d'être tronqué sur mobile quand il n'a pas d'espace. Tuiles de la Synthèse sur
+  une colonne pleine largeur sous 230 px (écran de 320 px).
+- Graphiques du HUB : chaque graphique est nommé pour les lecteurs d'écran (rôle image, titre du
+  graphique, renvoi au tableau « Voir les données ») ; son SVG n'est plus lu point par point.
+- Écran tactile : volets repliables (paramètres, « Voir les données », calcul des seuils,
+  composition de l'Ic) et boutons de tri du tableau des composants portés à ~44 px de haut.
+  Rien ne change à la souris.
+
+## 0.9.14 — 2026-11-29
+
+Jalons RE2020 (RE2022, RE2025, RE2028, RE2031) : seuil applicable et niveau atteint par l'Ic construction.
+
+- Jalon applicable lu dans la date de dépôt du PC (2022 à 2024 : RE2022 ; 2025 à 2027 : RE2025 ;
+  2028 à 2030 : RE2028 ; à partir de 2031 : RE2031). Affiché en pastille dans le bloc du projet de
+  l'arborescence, en tuile dans la Synthèse, dans la carte Opération de l'onglet Informations et en
+  tête de l'onglet Indicateurs. Une date au 1er janvier 2022 (8 RSEE de test sur 15) est signalée
+  comme probable valeur par défaut.
+- Jalon après RE2022 : les verdicts, écarts et graphiques Ic utilisent le seuil de ce jalon lu dans le
+  RSEE (`ic_construction_max_2025`…, `ic_energie_max_2028` à partir de 2028, l'Ic énergie n'ayant pas
+  de jalon 2031) ; la carte indique « (RE2025) ». Si le RSEE ne le donne pas, le seuil du RSEE reste
+  utilisé et la carte le signale.
+- Onglet Indicateurs : section « Jalons RE2020 » avant le calcul des seuils. Pour un bâtiment ou une
+  zone, échelle des quatre jalons de l'Ic construction (seuil, respecté ou dépassé), niveau atteint
+  mis en avant et quantité à gagner pour le jalon suivant ; Ic énergie par jalon pour information.
+  Pour le projet, tableau des seuils Ic construction et niveau atteint de chaque bâtiment.
+- Niveau atteint : dernier jalon dont le seuil Ic construction est respecté, ainsi que ceux des jalons
+  précédents. Non calculable quand le RSEE ne donne pas les seuils par jalon (11 RSEE de test sur 15).
+- Tests : jalon de 11 dates de dépôt, niveau atteint comparé à une lecture Python indépendante,
+  RSEE de test modifiés avec un PC déposé en 2026, 2029 et 2032, ordre des sections.
+
+## 0.9.12 — 2026-11-28
+
+Graphiques du HUB : nouvelle carte « Enveloppe face aux logements de référence ».
+
+- Indicateurs lus dans les entrées du RSET, par zone et par bâtiment (`js/enveloppe.js`), selon la
+  méthode de l'explorateur Bbio / DH : Uw, Sw été et hiver, transmission lumineuse, Sw et Uw
+  protection baissée, part ouvrante des baies, U des murs, de la toiture et du plancher bas, ψ moyen
+  des ponts thermiques, ventilation par m², perméabilité Q4Pa-surf, inertie quotidienne ; forme :
+  surface habitable, volume, surface déperditive, compacité, baies / surface habitable,
+  baies / façades, baies par orientation, U moyen de l'enveloppe.
+- Classement en quatre niveaux (bon, plutôt bon, plutôt faible, faible) par rapport aux niveaux
+  performant / moyen / faible des typologies de logements de l'explorateur (6 opérations). Une
+  réglette par indicateur classé, un point par bâtiment pour le projet ; tableau de tous les
+  indicateurs ouvert sous le graphique.
+- Niveaux dans `donnees/classement_enveloppe.csv` (copie `js/classement_enveloppe.js`, vérifiée par
+  les tests) : les indicateurs de forme et le Sw hiver n'ont pas encore de niveaux, leur valeur est
+  affichée « classement à venir ». Zones et bâtiments hors logement : valeurs sans classement.
+- Débit de ventilation nul dans le RSET : affiché « non renseigné ».
+- Tests : lecture Python indépendante de l'enveloppe (`tests/reference.py`), cas de classement,
+  synchronisation du CSV. Valeurs identiques à celles de l'explorateur sur les zones comparables.
+
+## 0.9.10 — 2026-11-28
+
+Corrections issues d'un audit du design (accessibilité, affichage, feuille de style).
+
+- Synthèse : la grille des écarts aux seuils s'adapte à la largeur de sa carte et non plus à
+  celle de l'écran. Entre 950 et 1100 px de large, elle débordait de sa carte (jusqu'à 88 px)
+  et les repères « sous le seuil / au-dessus » se chevauchaient.
+- Accessibilité : le nom de l'application est le titre principal de la page (`h1`) ; le fichier
+  ouvert et l'onglet affiché sont annoncés aux lecteurs d'écran ; les liens qui ouvrent un
+  nouvel onglet (HUB, INIES, outil Seuils, OpenStreetMap) le signalent.
+- Liserés décoratifs remplacés : message d'erreur (contour noir et ombre corail), note encadrée
+  (contour orchidée), acteurs (fond orchidée clair), indicateurs pédagogiques (contour seul).
+  Les liserés de couleur de famille (écarts, risques, calcul des seuils) sont conservés.
+- Feuille de style : toutes les couleurs passent par des variables en tête de `css/style.css`
+  (teintes claires, contours, filets) ; textes de 11 px portés à 12 px ; onglets plus hauts
+  sur mobile (environ 40 px).
+
 ## 0.9.9 — 2026-11-14
 
 - En-tête : petit logo du HUB des prescripteurs bas carbone juste après le titre, avec lien vers la

@@ -1,9 +1,11 @@
 /* =====================================================================
    lecteur_RSEE — tracé des graphiques (Plotly)
-   Trace les graphiques 2 à 8 pour un seul bâtiment :
+   Trace les graphiques 2 à 8, et l'enveloppe face aux logements de
+   référence, pour un seul bâtiment :
    une barre pour un bâtiment ou une zone, une barre par bâtiment pour le
    projet. Chaque fonction renvoie { traces, layout, tableau, notes } ou
-   { message } si le graphique n'a pas de sens pour cette vue.
+   { message } si le graphique n'a pas de sens pour cette vue ; sans
+   traces, seuls le tableau et les notes sont affichés.
 
    Plotly interprète quelques balises dans ses textes : les noms venant du
    RSEE passent par propre() pour qu'un fichier ne puisse rien y injecter.
@@ -500,6 +502,150 @@ const TracesGraphiques = (() => {
     };
   }
 
+  /* ---------- Enveloppe face aux logements de référence ---------- */
+
+  // Une réglette par indicateur classable : fond par niveau (bon, plutôt bon, plutôt faible,
+  // faible), repères performant / moyen / faible, un point par bâtiment ou zone. Tableau de
+  // tous les indicateurs, classables ou non, ouvert sous le graphique.
+  function enveloppe(entites, contexte, largeur) {
+    const E = R.enveloppe;
+    const vues = entites.filter((e) => e.enveloppe);
+    if (!vues.length) return { message: "Enveloppe non décrite : le fichier ne contient pas les entrées du RSET." };
+    const noms = vues.map((e) => propre(e.nom));
+    const seul = vues.length === 1;
+    const etroit = largeur < LARGEUR_ETROITE;
+    const lignes = CLASSEMENT_ENVELOPPE;
+
+    const valeurDe = (e, l) => e.enveloppe.valeurs[l.cle] ?? null;
+    const avecUnite = (l) => l.unite && l.unite !== "-" && l.unite !== "classe";
+    const enTexte = (v, l) => (typeof v === "string" ? v : nombre(v, l.decimales ?? 2));
+    const texteValeur = (v, l) => (v === null ? "non renseigné" : enTexte(v, l) + (avecUnite(l) ? " " + l.unite : ""));
+    const classement = (e, l) => (e.logement ? EnveloppeRSET.classer(valeurDe(e, l), l) : null);
+    // Écran étroit : libellés au-dessus de chaque réglette, pour lui laisser toute la largeur
+    const libelleAxe = (l) => court(l.indicateur, etroit ? 40 : 48) + (avecUnite(l) ? ` (${l.unite})` : "");
+    const niveaux = (l) => `performant ${enTexte(l.performant, l)} · moyen ${enTexte(l.moyen, l)} · faible ${enTexte(l.faible, l)}`;
+
+    // Réglettes : indicateurs avec niveaux, et au moins une vue de logement renseignée
+    const classables = lignes.filter((l) => EnveloppeRSET.aDesNiveaux(l) && vues.some((e) => classement(e, l)));
+    const borne = (x) => Math.min(E.position_max, Math.max(E.position_min, x));
+
+    let graphique = {};
+    if (classables.length) {
+      const traces = vues.map((e, i) => {
+        const points = classables.map((l) => ({ l, c: classement(e, l), v: valeurDe(e, l) })).filter((p) => p.c);
+        return {
+          type: "scatter", mode: seul ? "markers+text" : "markers", name: noms[i],
+          y: points.map((p) => libelleAxe(p.l)), x: points.map((p) => borne(p.c.position)),
+          text: points.map((p) => `<b>${enTexte(p.v, p.l)}</b>`), cliponaxis: false,
+          // Valeur au-dessus du point ; à côté sur écran étroit (le libellé est au-dessus)
+          textposition: etroit ? points.map((p) => (p.c.position > 2.5 ? "middle left" : "middle right")) : "top center",
+          textfont: { size: 12, color: K.gris_fonce },
+          marker: {
+            color: seul ? E.point_seul : E.points[i % E.points.length], size: 13, line: { color: K.blanc, width: 1.5 },
+            // Hors de la réglette : flèche vers le côté où se trouve la valeur
+            symbol: points.map((p) => (p.c.position < E.position_min ? "triangle-left" : p.c.position > E.position_max ? "triangle-right" : "circle")),
+          },
+          customdata: points.map((p) => `${noms[i]}<br>${p.l.indicateur} : ${texteValeur(p.v, p.l)}<br><b>${p.c.libelle}</b><br>${niveaux(p.l)}`),
+          hovertemplate: "%{customdata}<extra></extra>",
+          legendgroup: noms[i], showlegend: false,
+        };
+      });
+      // Légende du projet : un rond par bâtiment (les points gardent leurs flèches)
+      if (!seul) {
+        vues.forEach((e, i) => traces.push({
+          type: "scatter", mode: "markers", name: noms[i], legendgroup: noms[i], x: [null], y: [null], hoverinfo: "skip",
+          marker: { color: E.points[i % E.points.length], size: 13, symbol: "circle" },
+        }));
+      }
+      // Fonds par niveau, puis traits blancs aux niveaux de référence
+      const bornesFonds = [E.position_min, 1, 2, 3, E.position_max];
+      const shapes = EnveloppeRSET.NIVEAUX.map((n, k) => ({
+        type: "rect", layer: "below", yref: "paper", x0: bornesFonds[k], x1: bornesFonds[k + 1], y0: 0, y1: 1,
+        fillcolor: E.fonds[n.cle], line: { width: 0 },
+      })).concat([1, 2, 3].map((x) => ({
+        type: "line", layer: "below", yref: "paper", x0: x, x1: x, y0: 0, y1: 1, line: { color: K.blanc, width: 2 },
+      })));
+      // Valeurs des niveaux sous chaque réglette
+      const annotations = classables.flatMap((l) => ["performant", "moyen", "faible"].map((n, k) => ({
+        x: k + 1, y: libelleAxe(l), yshift: -14, showarrow: false, text: enTexte(l[n], l), font: { size: 10, color: K.gris_note },
+      })));
+      // Noms des niveaux de classement en tête
+      if (etroit) {
+        for (const l of classables) {
+          annotations.push({
+            x: 0, xref: "paper", xanchor: "left", y: libelleAxe(l), yshift: 17, showarrow: false,
+            text: libelleAxe(l), font: { size: 11, color: K.gris_fonce },
+          });
+        }
+      }
+      const centres = [(E.position_min + 1) / 2, 1.5, 2.5, (3 + E.position_max) / 2];
+      EnveloppeRSET.NIVEAUX.forEach((n, k) => annotations.push({
+        x: centres[k], y: 1, yref: "paper", yanchor: "bottom", yshift: 4, showarrow: false,
+        text: n.libelle, font: { size: etroit ? 10 : 12, color: K.gris_fonce },
+      }));
+      graphique = {
+        traces,
+        layout: miseEnPage({
+          height: D.enveloppe.base + (seul ? 0 : D.enveloppe.legende) + (etroit ? D.enveloppe.ligne_etroite : D.enveloppe.ligne) * classables.length,
+          margin: { ...D.enveloppe.marges, b: D.enveloppe.marges.b + (seul ? 0 : D.enveloppe.legende) },
+          showlegend: !seul, legend: { orientation: "h", x: 0, y: 0, yref: "container", yanchor: "bottom" },
+          shapes, annotations,
+          xaxis: {
+            range: [E.position_min, E.position_max], tickvals: [1, 2, 3], ticktext: ["performant", "moyen", "faible"],
+            showgrid: false, zeroline: false, fixedrange: true,
+          },
+          yaxis: {
+            type: "category", categoryorder: "array", categoryarray: classables.map(libelleAxe), autorange: "reversed",
+            automargin: true, ticksuffix: ECART_LIBELLE, showgrid: false, fixedrange: true, showticklabels: !etroit,
+          },
+        }),
+      };
+    }
+
+    // Tableau : tous les indicateurs, puis les baies par orientation
+    const celluleClassement = (e, l) => {
+      if (!EnveloppeRSET.aDesNiveaux(l)) return "à venir";
+      if (!e.logement) return "hors logement";
+      return classement(e, l)?.libelle ?? "–";
+    };
+    const colonnesVues = seul ? ["Valeur", "Classement"] : noms.flatMap((n) => [n, "Classement"]);
+    const orientations = (e) => {
+      const o = e.enveloppe.orientations;
+      return o.length ? o.map((x) => `${x.orientation} ${nombre(x.surface)}`).join(" · ") : "aucune baie";
+    };
+    const tableau = {
+      ouvert: true,
+      colonnes: ["Indicateur", "Unité", ...colonnesVues, "Performant", "Moyen", "Faible"],
+      lignes: lignes.map((l) => [
+        l.indicateur, l.unite,
+        ...vues.flatMap((e) => {
+          const v = valeurDe(e, l);
+          return [v === null ? "non renseigné" : enTexte(v, l), celluleClassement(e, l)];
+        }),
+        ...["performant", "moyen", "faible"].map((n) => (l[n] === null ? "–" : enTexte(l[n], l))),
+      ]).concat([["Baies par orientation", "m²", ...vues.flatMap((e) => [orientations(e), "–"]), "–", "–", "–"]]),
+    };
+
+    // Notes : référence, méthode, indicateurs sans classement, vues hors logement
+    const sources = Array.from(new Set(lignes.map((l) => l.source).filter(Boolean)));
+    const notes = [
+      `Niveaux de référence : ${sources.join(" ; ") || "aucun"}. Performant, moyen et faible : 1er quartile, médiane et 3e quartile de ces logements. ` +
+      "Classement : bon jusqu'au niveau performant, plutôt bon jusqu'au niveau moyen, plutôt faible jusqu'au niveau faible, faible au-delà.",
+      "Valeurs lues dans les entrées du RSET : moyennes pondérées par la surface (baies, parois), la longueur (ponts thermiques) ou la surface habitable (ventilation, perméabilité). " +
+      "Protection baissée : volets et stores enroulables. Sw été : bas = performant en été seulement ; en hiver, un Sw élevé est préférable.",
+    ];
+    const aVenir = lignes.filter((l) => !EnveloppeRSET.aDesNiveaux(l)).map((l) => l.indicateur.toLowerCase());
+    if (aVenir.length) notes.push(`Classement à venir (niveaux à renseigner dans donnees/classement_enveloppe.csv) : ${aVenir.join(", ")}.`);
+    const horsLogement = vues.filter((e) => !e.logement).map((e) => propre(e.nom));
+    if (horsLogement.length) {
+      notes.push(`${horsLogement.join(", ")} : ${contexte.type === "zone" ? "zone" : "bâtiment"} hors logement (ou en partie), valeurs données sans classement : les niveaux de référence sont établis sur des logements.`);
+    }
+    const sansEnveloppe = entites.filter((e) => !e.enveloppe).map((e) => propre(e.nom));
+    if (sansEnveloppe.length) notes.push(`Enveloppe non décrite dans le RSET : ${sansEnveloppe.join(", ")}.`);
+
+    return { ...graphique, tableau, notes };
+  }
+
   /* ---------- Liste des graphiques d'une vue ---------- */
 
   function liste(entites, contexte) {
@@ -525,6 +671,11 @@ const TracesGraphiques = (() => {
       { id: "types", titre: "Nombre de fiches par type", construire: avec(typesFiches) },
       { id: "natures", titre: "Nature des fiches par lot", sous_titre: "% du nombre de fiches", construire: avec(naturesFiches) },
       { id: "stock", titre: "Stock de carbone face au label bâtiment biosourcé", construire: avec(stockC) },
+      {
+        id: "enveloppe", titre: "Enveloppe face aux logements de référence",
+        sous_titre: "Caractéristiques lues dans le RSET, situées entre les niveaux performant, moyen et faible",
+        construire: avec(enveloppe),
+      },
     ];
 
     // Graphiques propres à un bâtiment ou une zone

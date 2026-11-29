@@ -7,7 +7,7 @@
 
 const OngletComposants = (() => {
   const {
-    ESP, UNITE_IC, el, formatNombre, pluriel, creer, creerTableau, section, valeurCodee,
+    ESP, UNITE_IC, el, nouvelOnglet, formatNombre, pluriel, creer, creerTableau, section, valeurCodee,
   } = Commun;
 
   // Colonnes triables du tableau des composants
@@ -73,9 +73,7 @@ const OngletComposants = (() => {
   function lienInies(id, texte) {
     const a = creer("a", null, texte);
     a.href = REGLAGES.url_inies + id;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    return a;
+    return nouvelOnglet(a);
   }
 
   // Cellule « Fiche » : nom, identifiants, commentaire, paramètres du configurateur.

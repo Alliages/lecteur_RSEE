@@ -7,7 +7,7 @@
 
 const OngletInformations = (() => {
   const {
-    ESP, UNITE_IC, el, formatNombre, formatCoefficient, formatDate, creer, creerTableau, section, valeurCodee,
+    ESP, UNITE_IC, el, nouvelOnglet, formatNombre, formatCoefficient, formatDate, creer, creerTableau, section, valeurCodee,
   } = Commun;
 
   // Liste « libellé : valeur » ; une valeur peut être un texte ou un élément.
@@ -125,12 +125,15 @@ const OngletInformations = (() => {
             ["Description", op.description && op.description !== op.nom ? op.description : null],
             ["N° de permis de construire", op.num_permis],
             ["Dépôt du PC", date(op.date_depot_pc)],
+            ["Jalon RE2020 applicable", Etat.modele.jalon ? EvaluationIndicateurs.libelleJalon(Etat.modele.jalon.annee) : null],
             ["Obtention du PC", date(op.date_obtention_pc)],
             ["Livraison prévue", date(op.date_livraison)],
             ["Stade d'avancement", valeurCodee("avancement", op.avancement)],
             ["Phase (RSEnv)", valeurCodee("phase", Etat.modele.projet.phase)],
             ["Date d'étude (RSEnv)", date(Etat.modele.projet.date_etude)],
-          ]),
+          ], ...(Etat.modele.jalon?.par_defaut
+            ? [creer("p", "note", "Dépôt du PC au 1er janvier 2022 : souvent la valeur par défaut des logiciels. Le jalon RE2020 est à vérifier.")]
+            : [])),
           carteInfos("Localisation", [
             ["Adresse", loc.adresse],
             ["Référence cadastrale", loc.cadastre],
@@ -177,9 +180,7 @@ const OngletInformations = (() => {
               // Lien vers OpenStreetMap (ouvert seulement si l'utilisateur clique)
               const a = creer("a", null, `${formatNombre(inf.latitude, 5)} ; ${formatNombre(inf.longitude, 5)}`);
               a.href = `https://www.openstreetmap.org/?mlat=${inf.latitude}&mlon=${inf.longitude}#map=17/${inf.latitude}/${inf.longitude}`;
-              a.target = "_blank";
-              a.rel = "noopener noreferrer";
-              return a;
+              return nouvelOnglet(a);
             })()
           : null;
         blocs.push(

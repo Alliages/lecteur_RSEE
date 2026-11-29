@@ -18,20 +18,28 @@ const INDICATEURS = {
   // Familles d'indicateurs : libellés de la légende (couleurs : css/style.css)
   familles: { bioclimatique: "Bioclimatique", energie: "Énergie", carbone: "Carbone", confort: "Confort d'été" },
 
+  // Jalons RE2020 : le seuil Ic qui s'applique dépend de l'année de dépôt du PC
+  // (2022 à 2024 : jalon 2022 ; 2025 à 2027 : 2025 ; 2028 à 2030 : 2028 ; à partir de 2031 : 2031).
+  // Seuils par jalon lus dans le RSEE (ic_construction_max_2025…), donnés par certains logiciels seulement.
+  jalons: [2022, 2025, 2028, 2031],
+  // Date de dépôt du PC souvent laissée à cette valeur par défaut (8 RSEE de test sur 15)
+  date_pc_par_defaut: "2022-01-01",
+
   // Exigences réglementaires (dans l'ordre d'affichage)
   exigences: [
     {
       cle: "ic_construction", libelle: "Ic construction", source: "RSEnv",
       valeur: "ic_construction", seuil: "ic_construction_max",
       famille: "carbone", unite: REGLAGES.unite_ic, decimales: 0,
-      jalons: { 2025: "ic_construction_max_2025", 2028: "ic_construction_max_2028", 2031: "ic_construction_max_2031" },
+      jalons: { 2022: "ic_construction_max_2022", 2025: "ic_construction_max_2025", 2028: "ic_construction_max_2028", 2031: "ic_construction_max_2031" },
       par_occupant: "ic_construction_occ",
     },
     {
       cle: "ic_energie", libelle: "Ic énergie", source: "RSEnv",
       valeur: "ic_energie", seuil: "ic_energie_max",
       famille: "carbone", unite: REGLAGES.unite_ic, decimales: 1,
-      jalons: { 2025: "ic_energie_max_2025", 2028: "ic_energie_max_2028" },
+      // pas de jalon 2031 : le seuil 2028 s'applique ensuite
+      jalons: { 2022: "ic_energie_max_2022", 2025: "ic_energie_max_2025", 2028: "ic_energie_max_2028" },
       par_occupant: "ic_energie_occ",
     },
     { cle: "bbio", libelle: "Bbio", source: "RSET", famille: "bioclimatique", valeur: "bbio", seuil: "bbio_max", unite: "points", decimales: 1 },
@@ -123,14 +131,26 @@ const EvaluationIndicateurs = (() => {
       return { def, statut: global, groupes, valeur: pire ? pire.dh : null, seuil: pire ? pire.dh_max : null };
     }
     const valeur = ind[def.valeur] ?? null;
-    const seuil = ind[def.seuil] ?? null;
-    const jalons = Object.entries(def.jalons || {})
-      .map(([annee, cle]) => ({ annee, seuil: ind[cle] ?? null }))
-      .filter((j) => j.seuil !== null);
+    // Seuil du jalon du PC (ind.jalon_pc, posé par js/lecture.js) quand il n'est pas 2022 et que
+    // le RSEE le donne ; sinon le seuil du RSEE (celui du jalon 2022 dans tous les RSEE de test)
+    let seuil = ind[def.seuil] ?? null;
+    let seuil_jalon = null;
+    let jalon_absent = false;
+    const jalon = ind.jalon_pc ?? null;
+    if (def.jalons && jalon !== null && jalon > INDICATEURS.jalons[0]) {
+      const s = seuilJalon(def, ind, jalon);
+      if (s !== null) [seuil, seuil_jalon] = [s, jalon];
+      else jalon_absent = true;
+    }
+    const jalons = def.jalons
+      ? INDICATEURS.jalons.map((annee) => ({ annee, seuil: seuilJalon(def, ind, annee) })).filter((j) => j.seuil !== null)
+      : [];
     return {
       def,
       valeur,
       seuil,
+      seuil_jalon,
+      jalon_absent,
       statut: statut(valeur, seuil),
       ecart: ecart(valeur, seuil),
       jalons,
@@ -142,5 +162,53 @@ const EvaluationIndicateurs = (() => {
     return INDICATEURS.exigences.map((def) => evaluer(def, ind || {}));
   }
 
-  return { familleDe, statut, ecart, evaluer, evaluerTout };
+  /* ---------- Jalons RE2020 ---------- */
+
+  // Seuil d'une exigence pour un jalon : celui du dernier jalon défini (Ic énergie 2031 = 2028).
+  // null si le RSEE ne le donne pas (balise absente ou à 0).
+  // avecEstimation : à défaut, seuil Ic construction estimé (js/seuils.js), jamais pour les verdicts.
+  function seuilJalon(def, ind, annee, avecEstimation = false) {
+    const annees = Object.keys(def.jalons || {}).map(Number).filter((a) => a <= annee);
+    if (annees.length === 0) return null;
+    const s = ind[def.jalons[Math.max(...annees)]];
+    if (typeof s === "number" && s > 0) return s;
+    if (avecEstimation && def.cle === "ic_construction") return ind.ic_construction_max_estime?.seuils[annee] ?? null;
+    return null;
+  }
+
+  // Jalon applicable d'après la date de dépôt du PC (AAAA-MM-JJ) :
+  // { annee, date, par_defaut } ou null si la date est absente ou illisible
+  function jalonApplicable(datePC) {
+    const annee = Number(String(datePC || "").slice(0, 4));
+    if (!annee) return null;
+    const jalon = INDICATEURS.jalons.filter((j) => j <= annee).pop() ?? INDICATEURS.jalons[0];
+    return { annee: jalon, date: datePC, par_defaut: String(datePC).slice(0, 10) === INDICATEURS.date_pc_par_defaut };
+  }
+
+  // Nom d'un jalon : « RE2025 »
+  const libelleJalon = (annee) => "RE" + annee;
+
+  // Niveau atteint par un bâtiment ou une zone : Ic construction (par défaut) sous le seuil de
+  // chaque jalon. { disponible, jalons: [{ annee, respecte }], atteint } ;
+  // atteint : dernier jalon respecté sans interruption depuis 2022 (null si 2022 est dépassé).
+  // disponible : faux si les seuils de tous les jalons manquent ; estime : seuils Ic construction
+  // estimés (le RSEE ne les donne pas, voir js/seuils.js).
+  function niveauJalons(ind, cles = ["ic_construction"]) {
+    const defs = INDICATEURS.exigences.filter((d) => cles.includes(d.cle));
+    const estime = cles.includes("ic_construction") && !(ind.ic_construction_max_2025 > 0) && Boolean(ind.ic_construction_max_estime);
+    const jalons = INDICATEURS.jalons.map((annee) => {
+      const tests = defs.map((d) => {
+        const v = ind[d.valeur] ?? null;
+        const s = seuilJalon(d, ind, annee, true);
+        return v === null || s === null ? null : v <= s;
+      });
+      return { annee, respecte: tests.includes(null) ? null : tests.every(Boolean) };
+    });
+    const disponible = jalons.every((j) => j.respecte !== null);
+    let atteint = null;
+    if (disponible) for (const j of jalons) { if (!j.respecte) break; atteint = j.annee; }
+    return { disponible, jalons, atteint, estime };
+  }
+
+  return { familleDe, statut, ecart, evaluer, evaluerTout, seuilJalon, jalonApplicable, niveauJalons, libelleJalon };
 })();

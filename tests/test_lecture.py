@@ -29,7 +29,7 @@ from urllib.parse import unquote
 
 from playwright.sync_api import sync_playwright
 
-from reference import graphiques_reference, indicateurs_reference, reference
+from reference import enveloppe_reference, graphiques_reference, indicateurs_reference, reference
 
 # --- Réglages des tests ---
 RACINE = Path(__file__).resolve().parent.parent
@@ -37,6 +37,7 @@ DOSSIER_RSEE = Path(sys.argv[1]) if len(sys.argv) > 1 else RACINE / "tests" / "r
 DOSSIER_CAPTURES = RACINE / "tests" / "captures"
 FICHIER_CSV = RACINE / "donnees" / "nomenclature_lots_sous_lots_RE2020.csv"
 FICHIER_CODES = RACINE / "donnees" / "codes_RSEE.csv"
+FICHIER_CLASSEMENT = RACINE / "donnees" / "classement_enveloppe.csv"
 TOLERANCE = 1e-9
 LARGEUR_ECRAN = 1360
 
@@ -111,6 +112,31 @@ def lire_nomenclature_csv():
         "lots": {l["lot_ref"]: l["lot_nom"] for l in lignes},
         "sous_lots": {l["sous_lot_id"]: l["sous_lot_nom"] for l in lignes},
     }
+
+
+def lire_classement_csv():
+    """donnees/classement_enveloppe.csv au format de js/classement_enveloppe.js (nombres, null pour vide)."""
+    def valeur(t):
+        t = t.strip()
+        if t == "":
+            return None
+        try:
+            return float(t.replace(",", "."))
+        except ValueError:
+            return t
+    with open(FICHIER_CLASSEMENT, encoding="utf-8-sig", newline="") as f:
+        lignes = list(csv.DictReader(f, delimiter=";"))
+    return [{**{k: valeur(v) for k, v in l.items()}, "cle": l["cle"], "famille": l["famille"],
+             "indicateur": l["indicateur"], "unite": l["unite"]} for l in lignes]
+
+
+def comparer_enveloppe(js, attendu, nom):
+    """Valeurs d'enveloppe du modèle JS = lecture Python indépendante."""
+    for cle, v in attendu.items():
+        lu = (js or {}).get("valeurs", {}).get(cle)
+        ok = (lu is None and v is None) or (isinstance(v, str) and lu == v) or \
+             (isinstance(v, float) and isinstance(lu, (int, float)) and abs(lu - v) <= 1e-9 * max(1, abs(v)))
+        verifier(ok, f"{nom} : enveloppe {cle} JS={lu} référence={v}")
 
 
 def lancer_navigateur(p):
@@ -194,9 +220,39 @@ def main():
         with open(RACINE / "donnees" / "zones_departements.txt", encoding="utf-8") as f:
             departements = {l.split("|")[1]: l.split("|")[2] for l in f.read().strip().splitlines()[1:]}
         verifier(page.evaluate("DEPARTEMENTS") == departements, "js/departements.js diffère de donnees/zones_departements.txt")
+        verifier(page.evaluate("CLASSEMENT_ENVELOPPE") == lire_classement_csv(),
+                 "js/classement_enveloppe.js diffère de donnees/classement_enveloppe.csv")
+
+        print("2 ter. Classement de l'enveloppe")
+        # (valeur, sens, performant, moyen, faible, niveau attendu) ; None : pas de classement
+        cas_classement = [
+            (1.1, "bas = performant", 1.2, 1.3, 1.4, "bon"), (1.2, "bas = performant", 1.2, 1.3, 1.4, "bon"),
+            (1.25, "bas = performant", 1.2, 1.3, 1.4, "plutot_bon"), (1.3, "bas = performant", 1.2, 1.3, 1.4, "plutot_bon"),
+            (1.35, "bas = performant", 1.2, 1.3, 1.4, "plutot_faible"), (1.5, "bas = performant", 1.2, 1.3, 1.4, "faible"),
+            (1.6, "haut = performant", 1.5, 1.4, 1.2, "bon"), (1.45, "haut = performant", 1.5, 1.4, 1.2, "plutot_bon"),
+            (1.3, "haut = performant", 1.5, 1.4, 1.2, "plutot_faible"), (1.0, "haut = performant", 1.5, 1.4, 1.2, "faible"),
+            ("très lourde", "haut = performant", "très lourde", "lourde", "lourde", "bon"),
+            ("lourde", "haut = performant", "très lourde", "lourde", "lourde", "plutot_bon"),
+            ("moyenne", "haut = performant", "très lourde", "lourde", "lourde", "faible"),
+            (None, "bas = performant", 1.2, 1.3, 1.4, None), (1.0, "bas = performant", None, None, None, None),
+            ("inconnue", "haut = performant", "très lourde", "lourde", "lourde", None),
+        ]
+        for v, sens, pe, mo, fa, attendu_c in cas_classement:
+            lu = page.evaluate("([v, l]) => EnveloppeRSET.classer(v, l)?.niveau ?? null",
+                               [v, {"sens": sens, "performant": pe, "moyen": mo, "faible": fa}])
+            verifier(lu == attendu_c, f"classement de {v} ({sens}, {pe}/{mo}/{fa}) : {lu}, attendu {attendu_c}")
         for iso, attendu_d in (("2022-01-01", "1er janvier 2022"), ("2023-11-09", "9 novembre 2023"), ("2024-08-31", "31 août 2024")):
             lu_d = page.evaluate("d => Format.date(d)", iso)
             verifier(lu_d == attendu_d, f"date {iso} : {lu_d}")
+
+        print("2 quater. Jalon RE2020 d'après la date de dépôt du PC")
+        for date_pc, attendu_j in (("2021-05-01", 2022), ("2022-01-01", 2022), ("2024-12-31", 2022), ("2025-01-01", 2025),
+                                   ("2027-12-31", 2025), ("2028-03-02", 2028), ("2031-01-01", 2031), ("2035-06-30", 2031),
+                                   ("", None), (None, None), ("inconnue", None)):
+            lu_j = page.evaluate("d => EvaluationIndicateurs.jalonApplicable(d)?.annee ?? null", date_pc)
+            verifier(lu_j == attendu_j, f"jalon du PC {date_pc!r} : {lu_j}, attendu {attendu_j}")
+        verifier(page.evaluate("EvaluationIndicateurs.jalonApplicable('2022-01-01').par_defaut") is True, "date de PC par défaut non signalée")
+        verifier(page.evaluate("EvaluationIndicateurs.jalonApplicable('2022-06-30').par_defaut") is False, "date de PC signalée à tort")
 
         print("3. RSEE")
         for chemin in rsee:
@@ -214,11 +270,19 @@ def main():
                 continue
             refs = attendu.pop("refs_inconnues")
             statuts_attendus = attendu.pop("statuts")
+            niveaux_attendus = attendu.pop("niveaux_jalons")
             lignes_attendues = attendu.pop("lignes")
             lignes_parcelles = attendu.pop("lignes_parcelles")
             comparer(modele, attendu, chemin.name)
             alerte_refs = [a for a in modele["alertes"] if "hors nomenclature" in a]
             verifier(bool(refs) == bool(alerte_refs), f"{chemin.name} : alerte nomenclature incohérente")
+
+            # Indicateurs d'enveloppe (entrées du RSET) : JS (js/enveloppe.js) = référence Python
+            env = enveloppe_reference(chemin)
+            for b in modele["batiments"]:
+                comparer_enveloppe(b.get("enveloppe"), env["batiments"].get(b["index"], {}), f"{chemin.name} bâtiment {b['index']}")
+                for z in b["zones"]:
+                    comparer_enveloppe(z.get("enveloppe"), env["zones"].get(z["index"], {}), f"{chemin.name} zone {z['index']}")
 
             # Verdicts des 6 exigences par bâtiment : JS (js/indicateurs.js) = référence Python
             for b in modele["batiments"]:
@@ -226,6 +290,24 @@ def main():
                     "ind => EvaluationIndicateurs.evaluerTout(ind).map(e => e.statut)", b["indicateurs"])
                 verifier(statuts_js == statuts_attendus[b["index"]],
                          f"{chemin.name} bâtiment {b['index']} : statuts JS={statuts_js} référence={statuts_attendus[b['index']]}")
+
+            # Jalons RE2020 atteints par bâtiment : JS = référence Python
+            for b in modele["batiments"]:
+                n = page.evaluate("""ind => { const n = EvaluationIndicateurs.niveauJalons(ind);
+                    return { disponible: n.disponible, atteint: n.atteint, respecte: n.jalons.map(j => j.respecte), estime: n.estime }; }""", b["indicateurs"])
+                attendu_n = dict(niveaux_attendus[b["index"]])
+                seuils_ref = attendu_n.pop("seuils_estimes")
+                verifier(n == attendu_n, f"{chemin.name} bâtiment {b['index']} : jalons JS={n} référence={attendu_n}")
+                # Seuils estimés (RSEE sans seuils de jalons) : JS (js/seuils.js) = référence Python
+                seuils_js = (b["indicateurs"].get("ic_construction_max_estime") or {}).get("seuils")
+                if seuils_ref is None or seuils_js is None:
+                    verifier(seuils_ref is None and seuils_js is None,
+                             f"{chemin.name} bâtiment {b['index']} : estimation JS={seuils_js} référence={seuils_ref}")
+                else:
+                    for a, v in seuils_ref.items():
+                        lu = seuils_js.get(str(a))
+                        verifier((v is None and lu is None) or (v is not None and lu is not None and abs(lu - v) <= 1e-6 * max(1, abs(v))),
+                                 f"{chemin.name} bâtiment {b['index']} : seuil estimé {a} JS={lu} référence={v}")
 
             # Lignes de composants et services : JS (parcours descendant) = référence (ancêtres)
             def cle_ligne(l):
@@ -305,11 +387,11 @@ def main():
             if not depasse_projet:
                 verifier(page.locator(".verdict-forte").count() == (1 if "forte" in niveaux_projet else 0), f"{chemin.name} : bandeau en avertissement")
 
-            # Calcul des seuils : une entrée par zone, avant les écarts, formule recalculée ici
+            # Jalons RE2020 puis calcul des seuils : une entrée par zone, avant les écarts, formule recalculée ici
             zones = [z for b in modele["batiments"] for z in b["zones"]]
             verifier(page.locator(".calcul-zone").count() == len(zones), f"{chemin.name} : calcul des seuils par zone")
             titres = page.eval_on_selector_all(".titre-bloc", "l => l.map(x => x.textContent)")
-            verifier(titres[:2] == ["Calcul des seuils", "Écarts aux seuils"], f"{chemin.name} : ordre des blocs {titres}")
+            verifier(titres[:3] == ["Jalons RE2020", "Calcul des seuils", "Écarts aux seuils"], f"{chemin.name} : ordre des blocs {titres}")
             for z in zones:
                 eq = page.evaluate("z => CalculSeuils.equations(z)", z)
                 ci = z["coefficients"]["ic_construction"]
@@ -532,16 +614,16 @@ def main():
             page.click("[data-onglet=graphiques]")
             page.locator(".noeud[data-type=projet]").click()
             attendre(page, "typeof Plotly !== 'undefined' && document.querySelector('.carte-graphique')")
-            nb_proj = 6 if len(modele["batiments"]) > 1 else 7  # un seul bâtiment : mêmes graphiques que sa vue
+            nb_proj = 7 if len(modele["batiments"]) > 1 else 8  # un seul bâtiment : mêmes graphiques que sa vue
             verifier(page.locator(".carte-graphique").count() == nb_proj, f"{chemin.name} : graphiques du projet")
             attendre(page, "document.querySelectorAll('.graphique.avec-trace .main-svg').length > 0")
             page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_graphiques_projet.png")), full_page=True)
             for i, b in enumerate(modele["batiments"]):
                 page.locator(".noeud[data-type=batiment]").nth(i).click()
-                verifier(page.locator(".carte-graphique").count() == 7, f"{chemin.name} bâtiment {b['index']} : 7 graphiques attendus")
+                verifier(page.locator(".carte-graphique").count() == 8, f"{chemin.name} bâtiment {b['index']} : 8 graphiques attendus")
                 verifier(page.locator(".graphique.avec-trace").count() >= 6, f"{chemin.name} bâtiment {b['index']} : graphiques tracés")
                 ordre = page.eval_on_selector_all(".carte-graphique", "c => c.map(x => x.dataset.graphique)")
-                verifier(ordre == ["contributeurs", "lots", "ecarts", "sous_lots", "types", "natures", "stock"],
+                verifier(ordre == ["contributeurs", "lots", "ecarts", "sous_lots", "types", "natures", "stock", "enveloppe"],
                          f"{chemin.name} bâtiment {b['index']} : ordre des graphiques {ordre}")
                 cadre = page.text_content("[data-graphique=contributeurs] .legende-cadre")
                 verifier(all(t in cadre for t in ("composants + chantier", "Composants", "Chantier", "Seuil Ic construction")),
@@ -553,6 +635,20 @@ def main():
                 verifier(nb_traits == 1,
                          f"{chemin.name} bâtiment {b['index']} : trait du seuil Ic construction absent")
                 verifier(page.locator(".carte-macro").count() == 3, f"{chemin.name} bâtiment {b['index']} : cartes des macro-lots")
+                # Enveloppe : tableau ouvert, une ligne par indicateur et les baies par orientation ;
+                # une réglette par indicateur classé (bâtiment de logement seulement)
+                if b.get("enveloppe"):
+                    nb_lignes = page.evaluate("CLASSEMENT_ENVELOPPE.length") + 1
+                    verifier(page.locator("[data-graphique=enveloppe] tbody tr").count() == nb_lignes,
+                             f"{chemin.name} bâtiment {b['index']} : lignes du tableau d'enveloppe")
+                    verifier(page.evaluate("document.querySelector('[data-graphique=enveloppe] details').open"),
+                             f"{chemin.name} bâtiment {b['index']} : tableau d'enveloppe fermé")
+                    logement = bool(b["zones"]) and all(z["logement"] for z in b["zones"])
+                    attendues = page.evaluate("""([b, logement]) => logement ? CLASSEMENT_ENVELOPPE.filter(l =>
+                        EnveloppeRSET.classer(b.enveloppe.valeurs[l.cle] ?? null, l)).length : 0""", [b, logement])
+                    tracees = page.evaluate("""() => { const g = document.querySelector('[data-graphique=enveloppe] .graphique');
+                        return g.data && g.data.length ? g.data[0].y.length : 0; }""")
+                    verifier(tracees == attendues, f"{chemin.name} bâtiment {b['index']} : réglettes d'enveloppe {tracees} ≠ {attendues}")
                 if i == 0:
                     page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_graphiques.png")), full_page=True)
             # Top N réglable
@@ -564,7 +660,7 @@ def main():
             champ_n.fill("10")
             champ_n.dispatch_event("change")
             page.locator(".noeud[data-type=zone]").first.click()
-            verifier(page.locator(".carte-graphique").count() == 7, f"{chemin.name} : graphiques de la zone")
+            verifier(page.locator(".carte-graphique").count() == 8, f"{chemin.name} : graphiques de la zone")
             page.locator(".noeud[data-type=parcelle]").first.click()
             verifier(page.locator(".carte-graphique").count() == 0, f"{chemin.name} : pas de graphique pour la parcelle")
             page.click("[data-onglet=synthese]")
@@ -613,7 +709,8 @@ def main():
                         style('.donnees-graphique thead th').backgroundColor, style('.donnees-graphique thead th').color];
             }""")
             verifier(couleurs == ["rgb(0, 0, 0)", "rgb(0, 0, 0)", "rgb(255, 192, 0)", "rgb(0, 0, 0)"], f"couleurs du HUB : {couleurs}")
-            verifier(page.locator(".entete a").count() == 0, "logo ou titre cliquable dans l'en-tête")
+            # Seul le logo du HUB (0.9.9) est un lien dans l'en-tête ; titre et logo de l'appli ne le sont pas
+            verifier(page.locator(".entete a:not(.logo-hub-entete)").count() == 0, "logo ou titre cliquable dans l'en-tête")
             lien_hub = page.locator(".pied a", has_text="HUB Bas Carbone")
             verifier(lien_hub.get_attribute("href") == "https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/", "lien du HUB dans le pied de page")
             champ = page.locator("[data-graphique=contributeurs] .parametre-graphique input")
@@ -643,6 +740,89 @@ def main():
             verifier("n'est pas renseigné" in page.inner_text("#detail"), "sans phases : mention « non renseigné » absente")
             verifier(all(l[1] == "–" and l[2] == "–" for l in lire_ic_lots(page)), "sans phases : une valeur est affichée")
             page.click("[data-onglet=synthese]")
+
+        print("3 quater bis. Estimation des seuils des jalons : précision annoncée")
+        precision = page.evaluate("REGLAGES_SEUILS.precision_estimation")
+        ecarts_estimation = []
+        for chemin in rsee:
+            if b"<ic_construction_max_2025>" not in chemin.read_bytes():
+                continue
+            ouvrir_rsee(page, chemin)
+            ecarts_estimation += page.evaluate("""() => Etat.modele.batiments.flatMap(b => b.zones).flatMap(z => {
+                const e = CalculSeuils.estimerJalonsZone(z);
+                return e ? INDICATEURS.jalons.map(a => (e.seuils[a] / z.indicateurs["ic_construction_max_" + a] - 1) * 100) : [];
+            })""")
+        verifier(bool(ecarts_estimation), "aucune zone de test pour mesurer la précision de l'estimation")
+        if ecarts_estimation:
+            print(f"   écarts de l'estimation : {min(ecarts_estimation):+.1f} % à {max(ecarts_estimation):+.1f} % sur {len(ecarts_estimation)} seuils")
+            verifier(precision["ecart_min"] <= min(ecarts_estimation) and max(ecarts_estimation) <= precision["ecart_max"],
+                     f"précision annoncée ({precision['ecart_min']} à {precision['ecart_max']} %) dépassée : "
+                     f"{min(ecarts_estimation):+.1f} à {max(ecarts_estimation):+.1f} %")
+
+        print("   affichage de l'estimation")
+        estimables = [c for c in rsee if b"<ic_construction_max_2025>" not in c.read_bytes()]
+        if estimables:
+            ouvrir_rsee(page, estimables[0])
+            page.click("[data-onglet=indicateurs]")
+            page.locator(".noeud[data-type=batiment]").first.click()
+            ind0 = page.evaluate("Etat.modele.batiments[0].indicateurs")
+            if page.evaluate("ind => EvaluationIndicateurs.niveauJalons(ind).estime", ind0):
+                texte_e = page.inner_text("#detail")
+                verifier("Seuils des jalons estimés : le RSEE ne les donne pas" in texte_e and "Mi DED" in texte_e and "(estimation)" in texte_e,
+                         f"{estimables[0].name} : estimation non signalée")
+                jalon_rsee = ind0["ic_construction_max_estime"]["jalon_rsee"]
+                for k in range(page.locator(".marche").count()):
+                    m = page.locator(".marche").nth(k)
+                    est_rsee = m.locator(".marche-jalon").inner_text().startswith(f"RE{jalon_rsee}")
+                    verifier(("≈" in m.inner_text()) != est_rsee, f"{estimables[0].name} : marche {k} mal marquée (estimée ou RSEE)")
+            page.click("[data-onglet=synthese]")
+
+        print("3 quater ter. Jalon du PC après 2024 : seuils Ic du jalon")
+        avec_jalons = [c for c in rsee if b"<ic_construction_max_2025>" in c.read_bytes()]
+        sans_jalons = [c for c in rsee if b"<ic_construction_max_2025>" not in c.read_bytes()]
+        verifier(bool(avec_jalons) and bool(sans_jalons), "RSEE de test avec et sans seuils par jalon")
+        with tempfile.TemporaryDirectory() as tmp:
+            cas_jalons = [(avec_jalons[0], "2026-03-15", 2025), (avec_jalons[0], "2032-09-01", 2031), (sans_jalons[0], "2029-06-01", 2028)]
+            for source, date_pc, jalon in cas_jalons if avec_jalons and sans_jalons else []:
+                arbre = ET.parse(source)
+                op = arbre.getroot().find("Datas_Comp/donnees_generales/operation")
+                (op.find("date_depot_PC") if op.find("date_depot_PC") is not None else ET.SubElement(op, "date_depot_PC")).text = date_pc
+                fichier = Path(tmp) / f"pc_{jalon}_{source.name}"
+                print(" -", fichier.name)
+                arbre.write(fichier, encoding="utf-8", xml_declaration=True)
+                ouvrir_rsee(page, fichier)
+                verifier(page.evaluate("Etat.modele.jalon.annee") == jalon, f"{fichier.name} : jalon {page.evaluate('Etat.modele.jalon.annee')}")
+                for b in page.evaluate("Etat.modele.batiments.map(b => b.indicateurs)"):
+                    ev = page.evaluate("ind => EvaluationIndicateurs.evaluerTout(ind).slice(0, 2).map(e => [e.seuil, e.seuil_jalon, e.jalon_absent])", b)
+                    if source in avec_jalons:
+                        attendu_s = [[b[f"ic_construction_max_{jalon}"], jalon, False], [b[f"ic_energie_max_{min(jalon, 2028)}"], jalon, False]]
+                    else:
+                        attendu_s = [[b.get("ic_construction_max"), None, True], [b.get("ic_energie_max"), None, True]]
+                    verifier(ev == attendu_s, f"{fichier.name} : seuils Ic {ev}, attendu {attendu_s}")
+                page.click("[data-onglet=indicateurs]")
+                page.locator(".noeud[data-type=batiment]").first.click()
+                texte_i = page.inner_text("#detail")
+                verifier(f"Jalon applicable : RE{jalon}" in texte_i, f"{fichier.name} : jalon applicable absent de l'onglet Indicateurs")
+                titres = page.eval_on_selector_all("#detail .titre-bloc", "t => t.map(e => e.textContent)")
+                verifier(titres.index("Jalons RE2020") < titres.index("Calcul des seuils") if "Jalons RE2020" in titres else False,
+                         f"{fichier.name} : section des jalons absente ou après le calcul des seuils ({titres})")
+                if source in avec_jalons:
+                    verifier(f"(RE{jalon})" in texte_i and "Niveau atteint" in texte_i, f"{fichier.name} : seuil du jalon ou niveau atteint absent")
+                    verifier(page.locator(".marches-jalons .marche").count() == 4, f"{fichier.name} : échelle des jalons incomplète")
+                    b0 = page.evaluate("Etat.modele.batiments[0].indicateurs")
+                    atteint = page.evaluate("ind => EvaluationIndicateurs.niveauJalons(ind).atteint", b0)
+                    marque = page.locator(".marche.atteint .marche-jalon")
+                    verifier((marque.count() == 0) if atteint is None else marque.inner_text().startswith(f"RE{atteint}"),
+                             f"{fichier.name} : marche du niveau atteint ({atteint})")
+                else:
+                    verifier(f"Seuil de RE{jalon} absent du RSEE" in texte_i, f"{fichier.name} : absence du seuil du jalon non signalée")
+                verifier(f"RE{jalon}" in page.inner_text(".noeud[data-type=projet]"), f"{fichier.name} : jalon absent du bloc du projet dans l'arborescence")
+                page.screenshot(path=str(DOSSIER_CAPTURES / f"_jalon_{jalon}.png"), full_page=True)
+                page.click("[data-onglet=informations]")
+                page.locator(".noeud[data-type=projet]").click()
+                verifier(re.search(rf"Jalon RE2020 applicable\s+RE{jalon}", page.inner_text("#detail")) is not None,
+                         f"{fichier.name} : jalon absent de l'onglet Informations")
+                page.click("[data-onglet=synthese]")
 
         print("3 quinquies. RSET seul : bâtiments, zones et DH lus dans le RSET")
         with tempfile.TemporaryDirectory() as tmp:

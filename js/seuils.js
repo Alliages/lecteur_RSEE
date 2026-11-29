@@ -152,5 +152,79 @@ const CalculSeuils = (() => {
     return `${R.url_outil}?${requete}`;
   }
 
-  return { FORMULES, equation, equations, seuilsDH, periode, parametresLien, lienOutil };
+  /* ---------- Estimation simplifiée des seuils Ic construction par jalon ---------- */
+
+  // Quand le RSEE ne donne pas les seuils des jalons : seul l'Ic construction max moyen change
+  // (tableau de l'arrêté), toutes les autres modulations restent celles du RSEE :
+  //   seuil du jalon = seuil du RSEE − (max moyen du RSEE − max moyen du jalon) × (1 + termes du produit)
+  // Mi DED, qui change avec le jalon, n'est pas recalculé (seuil surestimé quand il baisse).
+
+  // Ligne du tableau d'une zone : usage connu dont la série contient l'Ic max moyen du RSEE,
+  // sinon la seule série qui le contient (préférée en RE2022). { ligne, colonne } ou null.
+  function ligneMaxMoyen(usage, moyen) {
+    const lignes = R.ic_construction_maxmoyen_jalons;
+    const parUsage = lignes.find((l) => l.codes.includes(String(usage ?? "")));
+    if (parUsage && (moyen === null || parUsage.valeurs.includes(moyen))) {
+      return { ligne: parUsage, colonne: moyen === null ? 0 : parUsage.valeurs.indexOf(moyen) };
+    }
+    if (moyen === null) return null;
+    let candidates = lignes.filter((l) => l.valeurs.includes(moyen));
+    if (candidates.some((l) => l.valeurs[0] === moyen)) candidates = candidates.filter((l) => l.valeurs[0] === moyen);
+    const series = new Set(candidates.map((l) => l.valeurs.join("/")));
+    if (series.size !== 1) return null;
+    return { ligne: candidates[0], colonne: candidates[0].valeurs.indexOf(moyen) };
+  }
+
+  // Zone : { seuils: { 2022: …, 2025: … }, usage, jalon_rsee } ou null si non estimable
+  function estimerJalonsZone(zone) {
+    const seuil = zone.indicateurs?.ic_construction_max;
+    if (!(seuil > 0)) return null;
+    const coefs = zone.coefficients?.ic_construction || {};
+    const moyen = coefs.ic_construction_maxmoyen > 0 ? coefs.ic_construction_maxmoyen : null;
+    const trouve = ligneMaxMoyen(zone.usage, moyen);
+    if (!trouve) return null;
+    const moyenRSEE = trouve.ligne.valeurs[trouve.colonne];
+    const facteur = 1 + FORMULES.ic_construction.produit.reduce((s, c) => s + (coefs[c] || 0), 0);
+    const seuils = {};
+    INDICATEURS.jalons.forEach((annee, i) => {
+      const v = trouve.ligne.valeurs[i];
+      seuils[annee] = v === null ? null : seuil - (moyenRSEE - v) * facteur;
+    });
+    return { seuils, usage: trouve.ligne.usage, jalon_rsee: INDICATEURS.jalons[trouve.colonne] };
+  }
+
+  // Bâtiment : seuil du RSEE + moyenne des écarts de ses zones pondérée par la Sref
+  // (le seuil d'un bâtiment est la moyenne des seuils de ses zones pondérée par la Sref)
+  function estimerJalonsBatiment(batiment, estimations) {
+    const seuil = batiment.indicateurs?.ic_construction_max;
+    const zones = batiment.zones;
+    if (!(seuil > 0) || zones.length === 0 || estimations.some((e) => !e) || zones.some((z) => !(z.sref > 0))) return null;
+    const sref = zones.reduce((s, z) => s + z.sref, 0);
+    const seuils = {};
+    for (const annee of INDICATEURS.jalons) {
+      if (estimations.some((e) => e.seuils[annee] === null)) { seuils[annee] = null; continue; }
+      seuils[annee] = seuil + zones.reduce((s, z, i) => s + z.sref * (estimations[i].seuils[annee] - z.indicateurs.ic_construction_max), 0) / sref;
+    }
+    return {
+      seuils,
+      usage: [...new Set(estimations.map((e) => e.usage))].join(", "),
+      jalon_rsee: estimations.every((e) => e.jalon_rsee === estimations[0].jalon_rsee) ? estimations[0].jalon_rsee : null,
+    };
+  }
+
+  // Pose l'estimation (indicateurs.ic_construction_max_estime) sur les bâtiments et zones
+  // dont le RSEE ne donne pas les seuils des jalons
+  function estimerJalons(batiments) {
+    const sansJalons = (ind) => !(ind?.ic_construction_max_2025 > 0);
+    for (const b of batiments) {
+      const estimations = b.zones.map(estimerJalonsZone);
+      b.zones.forEach((z, i) => {
+        if (sansJalons(z.indicateurs) && estimations[i]) z.indicateurs.ic_construction_max_estime = estimations[i];
+      });
+      const eb = estimerJalonsBatiment(b, estimations);
+      if (sansJalons(b.indicateurs) && eb) b.indicateurs.ic_construction_max_estime = eb;
+    }
+  }
+
+  return { FORMULES, equation, equations, seuilsDH, periode, parametresLien, lienOutil, estimerJalonsZone, estimerJalons };
 })();

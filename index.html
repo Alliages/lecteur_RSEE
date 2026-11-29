@@ -17,10 +17,10 @@
     <header class="entete">
       <div class="logo">
         <img class="logo-marque" src="images/logo.svg" alt="">
-        <span>lecteur<span class="point">.</span><span class="accent">RSEE</span></span>
+        <h1 class="titre-appli">lecteur<span class="point">.</span><span class="accent">RSEE</span></h1>
         <!-- Logo du HUB des prescripteurs bas carbone, en petit après le titre, avec lien vers sa page -->
-        <a class="logo-hub-entete" href="https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/" target="_blank" rel="noopener" title="HUB des prescripteurs bas carbone (IFPEB)">
-          <img src="images/HUB-BC_logo.png" alt="HUB des prescripteurs bas carbone">
+        <a class="logo-hub-entete" href="https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/" target="_blank" rel="noopener" title="HUB des prescripteurs bas carbone (IFPEB), nouvel onglet">
+          <img src="images/HUB-BC_logo.png" alt="HUB des prescripteurs bas carbone (nouvel onglet)">
         </a>
       </div>
       <nav class="onglets" aria-label="Onglets">
@@ -50,6 +50,8 @@
         Lecture locale : le fichier reste sur votre poste, rien n'est envoyé.
       </p>
       <div class="message" id="message" role="alert" hidden></div>
+      <!-- Annonces pour les lecteurs d'écran : fichier lu, onglet affiché -->
+      <p class="visuellement-cache" id="annonce" aria-live="polite"></p>
 
       <!-- Arborescence à gauche, détail du nœud sélectionné à droite -->
       <div class="colonnes">
@@ -83,6 +85,8 @@
   <script src="js/graphiques_traces.js"></script>
   <script src="js/reglages_seuils.js"></script>
   <script src="js/seuils.js"></script>
+  <script src="js/classement_enveloppe.js"></script>
+  <script src="js/enveloppe.js"></script>
   <script src="js/lecture.js"></script>
   <script src="js/interface_commun.js"></script>
   <script src="js/onglet_synthese.js"></script>

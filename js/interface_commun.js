@@ -61,6 +61,7 @@ const Commun = (() => {
     arbre: document.getElementById("arbre"),
     detail: document.getElementById("detail"),
     titreDetail: document.getElementById("titre-detail"),
+    annonce: document.getElementById("annonce"),
     onglets: document.querySelectorAll(".onglet[data-onglet]"),
   };
 
@@ -85,6 +86,14 @@ const Commun = (() => {
     if (classe) e.className = classe;
     if (texteContenu !== undefined && texteContenu !== null) e.textContent = texteContenu;
     return e;
+  }
+
+  // Lien externe ouvert dans un nouvel onglet, signalé aux lecteurs d'écran
+  function nouvelOnglet(a) {
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.append(creer("span", "visuellement-cache", " (nouvel onglet)"));
+    return a;
   }
 
   // Tableau dans son cadre défilant.
@@ -137,11 +146,13 @@ const Commun = (() => {
             pluriel(Etat.modele.batiments.length, "bâtiment"),
             pluriel(nbZones, "zone"),
             p.phase && "Phase " + p.phase,
+            Etat.modele.jalon && EvaluationIndicateurs.libelleJalon(Etat.modele.jalon.annee),
             nbAlertes ? pluriel(nbAlertes, "alerte") : null,
           ],
           tuiles: [
             ["logiciel", "Logiciel", p.logiciels.join(" / ") || null],
             ["calendrier", "Date d'étude", formatDate(p.date_etude)],
+            ["etiquette", "Jalon RE2020 (dépôt du PC)", Etat.modele.jalon ? EvaluationIndicateurs.libelleJalon(Etat.modele.jalon.annee) : null],
             ["etiquette", "Version RSEnv", p.version_rsenv],
             ["etiquette", "Version RSET", p.version_rset],
             ["composants", "Composants (somme des zones)", formatNombre(nbComp)],
@@ -261,6 +272,6 @@ const Commun = (() => {
   }
 
   return {
-    ICONES, FONDS_TUILES, ESP, UNITE_IC, LIBELLES_STATUT, SYMBOLES_STATUT, el, formatNombre, formatSigne, formatCoefficient, formatDate, formatTaille, pluriel, texteTraversant, avecUnite, creer, creerTableau, pastilleIcone, pastilles, decrire, niveauxMarge, logoNiveau, legendeMarges, legendeFamilles, section, valeurCodee,
+    ICONES, FONDS_TUILES, ESP, UNITE_IC, LIBELLES_STATUT, SYMBOLES_STATUT, el, nouvelOnglet, formatNombre, formatSigne, formatCoefficient, formatDate, formatTaille, pluriel, texteTraversant, avecUnite, creer, creerTableau, pastilleIcone, pastilles, decrire, niveauxMarge, logoNiveau, legendeMarges, legendeFamilles, section, valeurCodee,
   };
 })();

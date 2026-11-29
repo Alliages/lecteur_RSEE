@@ -96,15 +96,119 @@ def indicateurs_reference(racine):
     return bat, zon, groupes
 
 
-def statuts_reference(ind, groupes):
-    """Verdict attendu pour les 6 exigences : 'conforme', 'depasse' ou 'absent'."""
+# Jalons RE2020 : année de dépôt du PC -> jalon ; Ic énergie sans jalon 2031 (seuil 2028 ensuite)
+JALONS = (2022, 2025, 2028, 2031)
+DERNIER_JALON_ENERGIE = 2028
+
+
+def jalon_reference(date_pc):
+    """Jalon applicable d'après la date de dépôt du PC, ou None."""
+    if not date_pc or not date_pc[:4].isdigit():
+        return None
+    annee = int(date_pc[:4])
+    jalon = max([j for j in JALONS if j <= annee], default=JALONS[0])
+    return {"annee": jalon, "date": date_pc, "par_defaut": date_pc[:10] == "2022-01-01"}
+
+
+def seuil_jalon_reference(ind, cle, annee):
+    """Seuil Ic d'un jalon lu dans le RSEE (balise <cle>_max_<année>), None si absent ou nul."""
+    if cle == "ic_energie":
+        annee = min(annee, DERNIER_JALON_ENERGIE)
+    s = ind.get(f"{cle}_max_{annee}")
+    return s if s else None
+
+
+# Ic construction max moyen par jalon (arrêté du 4 août 2021) : usages connus par leur code,
+# les autres retrouvés par la valeur du RSEE (séries identiques regroupées)
+MAXMOYEN_CODES = {"1": (640, 530, 475, 415), "2": (740, 650, 580, 490), "3": (980, 810, 710, 600)}
+MAXMOYEN_SERIES = [(640, 530, 475, 415), (740, 650, 580, 490), (980, 810, 710, 600), (900, 770, 680, 590),
+                   (None, 940, 785, 630), (None, 940, 790, 640), (None, 820, 680, 540), (None, 950, 780, 630),
+                   (None, 800, 670, 540), (None, 1050, 900, 750), (None, 880, 760, 620), (None, 1120, 950, 780),
+                   (None, 840, 695, 550), (None, 900, 760, 620)]
+PRODUIT_IC = ("micombles", "misurf", "misurf_moy", "misurf_tot")
+
+
+def estimation_zone_reference(seuil, coefs, usage):
+    """Seuils estimés {année: seuil} d'une zone : seul le max moyen change, autres modulations fixes."""
+    if not seuil or seuil <= 0:
+        return None
+    moyen = coefs.get("ic_construction_maxmoyen") or None
+    serie = MAXMOYEN_CODES.get(usage)
+    if serie is not None and moyen is not None and moyen not in serie:
+        serie = None
+    if serie is None:
+        if moyen is None:
+            return None
+        trouvees = [x for x in MAXMOYEN_SERIES if moyen in x]
+        if any(x[0] == moyen for x in trouvees):
+            trouvees = [x for x in trouvees if x[0] == moyen]
+        if len(set(trouvees)) != 1:
+            return None
+        serie = trouvees[0]
+    m = moyen if moyen is not None else serie[0]
+    k = 1 + sum(coefs.get(c) or 0 for c in PRODUIT_IC)
+    return {a: (None if v is None else seuil - (m - v) * k) for a, v in zip(JALONS, serie)}
+
+
+def estimations_reference(racine, batiments):
+    """Pose ic_construction_max_estime (seuils seulement) sur les bâtiments et zones sans seuils de jalons."""
+    usages = {texte(z, "index"): texte(z, "usage") for z in racine.findall("RSEnv/entree_projet/batiment/zone")}
+    for b in batiments:
+        est = [estimation_zone_reference(z["indicateurs"].get("ic_construction_max"),
+                                         z["coefficients"]["ic_construction"], usages.get(z["index"])) for z in b["zones"]]
+        for z, e in zip(b["zones"], est):
+            if e and not z["indicateurs"].get("ic_construction_max_2025"):
+                z["indicateurs"]["_estime"] = e
+        seuil = b["indicateurs"].get("ic_construction_max")
+        if (b["indicateurs"].get("ic_construction_max_2025") or not seuil or not b["zones"] or None in est
+                or any(not z["sref"] or z["sref"] <= 0 for z in b["zones"])):
+            continue
+        sref = sum(z["sref"] for z in b["zones"])
+        b["indicateurs"]["_estime"] = {
+            a: None if any(e[a] is None for e in est) else
+            seuil + sum(z["sref"] * (e[a] - z["indicateurs"]["ic_construction_max"]) for z, e in zip(b["zones"], est)) / sref
+            for a in JALONS}
+
+
+def jalons_reference(ind):
+    """Niveau atteint : dernier jalon dont l'Ic construction respecte le seuil (lu, sinon estimé), sans trou depuis 2022."""
+    respects = []
+    estime = not ind.get("ic_construction_max_2025") and "_estime" in ind
+    for annee in JALONS:
+        ok = []
+        for cle in ("ic_construction",):
+            s = seuil_jalon_reference(ind, cle, annee)
+            if s is None and estime:
+                s = ind["_estime"][annee]
+            v = ind.get(cle)
+            ok.append(None if v is None or s is None else v <= s)
+        respects.append(None if None in ok else all(ok))
+    disponible = None not in respects
+    atteint = None
+    if disponible:
+        for annee, r in zip(JALONS, respects):
+            if not r:
+                break
+            atteint = annee
+    return {"disponible": disponible, "atteint": atteint, "respecte": respects, "estime": estime}
+
+
+def statuts_reference(ind, groupes, jalon=None):
+    """Verdict attendu pour les 6 exigences : 'conforme', 'depasse' ou 'absent'.
+    Ic : seuil du jalon du PC quand il dépasse 2022 et que le RSEE le donne."""
     def st(v, s):
         if v is None or s is None:
             return "absent"
         return "conforme" if v <= s else "depasse"
-    res = [st(ind.get(v), ind.get(s)) for v, s in (
-        ("ic_construction", "ic_construction_max"), ("ic_energie", "ic_energie_max"),
-        ("bbio", "bbio_max"), ("cep", "cep_max"), ("cep_nr", "cep_nr_max"))]
+
+    def seuil_ic(cle):
+        if jalon and jalon > JALONS[0]:
+            s = seuil_jalon_reference(ind, cle, jalon)
+            if s is not None:
+                return s
+        return ind.get(cle + "_max")
+    res = [st(ind.get("ic_construction"), seuil_ic("ic_construction")), st(ind.get("ic_energie"), seuil_ic("ic_energie"))]
+    res += [st(ind.get(v), ind.get(s)) for v, s in (("bbio", "bbio_max"), ("cep", "cep_max"), ("cep_nr", "cep_nr_max"))]
     dh = [st(g["dh"], g["dh_max"]) for g in groupes]
     res.append("depasse" if "depasse" in dh else ("conforme" if "conforme" in dh else "absent"))
     return res
@@ -282,14 +386,23 @@ def reference(chemin_fichier, nomenclature=None):
 
     # Indicateurs : valeurs lues (comparées au modèle JS) et verdicts attendus
     ind_bat, ind_zone, groupes = indicateurs_reference(racine)
-    statuts = {}
+    informations = informations_reference(racine)
+    jalon = jalon_reference(informations["operation"]["date_depot_pc"])
+    statuts, niveaux_jalons = {}, {}
     for b in batiments:
         g_bat = [g for g in groupes if g["batiment"] == b["index"]]
         b["indicateurs"] = dict(ind_bat.get(b["index"], {}), groupes_dh=g_bat)
-        statuts[b["index"]] = statuts_reference(b["indicateurs"], g_bat)
+        statuts[b["index"]] = statuts_reference(b["indicateurs"], g_bat, jalon and jalon["annee"])
         for z in b["zones"]:
             g_zone = [g for g in groupes if g["zone"] == z["index"]]
             z["indicateurs"] = dict(ind_zone.get(z["index"], {}), groupes_dh=g_zone)
+    # Niveau atteint (seuils lus, sinon estimés) ; les estimations ne sont pas comparées champ à champ
+    estimations_reference(racine, batiments)
+    for b in batiments:
+        niveaux_jalons[b["index"]] = jalons_reference(b["indicateurs"])
+        niveaux_jalons[b["index"]]["seuils_estimes"] = b["indicateurs"].pop("_estime", None)
+        for z in b["zones"]:
+            z["indicateurs"].pop("_estime", None)
 
     parcelles = [{
         "surface_parcelle": nombre(p, "surface_parcelle"),
@@ -303,7 +416,9 @@ def reference(chemin_fichier, nomenclature=None):
         "parcelles": parcelles,
         "refs_inconnues": sorted(refs_inconnues),
         "statuts": statuts,
-        "informations": informations_reference(racine),
+        "niveaux_jalons": niveaux_jalons,
+        "jalon": jalon,
+        "informations": informations,
         "lignes": lignes,
         "lignes_parcelles": lignes_parcelles,
     }
@@ -368,6 +483,111 @@ def graphiques_reference(chemin_fichier):
         resultat[texte(b, "index")]["natures_lignes"] = natures
         resultat[texte(b, "index")]["nb_zones"] = len(b.findall("zone"))
     return resultat
+
+
+# --- Enveloppe (entrées du RSET), lue sans reprendre js/enveloppe.js ---
+CLASSES_INERTIE = ["très légère", "légère", "moyenne", "lourde", "très lourde"]
+CMQ = [80, 110, 165, 220, 260, 310, 330, 350, 370, 500]
+AMQ = [1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
+TABLE_INERTIE = [[0, 0, 0, 0, 1, 1, 1, 1, 1, 1], [0, 0, 1, 2, 2, 2, 2, 2, 2, 2], [0, 1, 2, 2, 2, 2, 2, 3, 3, 3],
+                 [0, 1, 2, 2, 3, 3, 3, 3, 3, 3], [0, 1, 2, 3, 3, 3, 3, 3, 3, 4], [0, 1, 2, 3, 3, 3, 3, 3, 4, 4],
+                 [0, 1, 2, 3, 3, 3, 3, 4, 4, 4], [0, 1, 2, 3, 3, 3, 4, 4, 4, 4], [0, 1, 2, 3, 3, 4, 4, 4, 4, 4]]
+
+
+def _groupe_enveloppe(g, b):
+    """Grandeurs d'un groupe : listes (valeur, poids) et sommes, agrégées ensuite."""
+    v = lambda el, t, d=None: d if nombre(el, t) is None else nombre(el, t)
+    shab = v(g, "SHAB") or v(g, "SU") or 0.0
+    d = {"shab": shab, "volume": v(g, "V", 0.0), "qv": v(g, "Qv_occ_BBIO", 0.0), "paires": {}, "a_parois": 0.0,
+         "a_baies": 0.0, "ua": 0.0, "a_verticales": 0.0, "a_murs": 0.0, "inertie": None}
+
+    def paire(cle, valeur, poids):
+        if valeur is not None and poids:
+            d["paires"].setdefault(cle, []).append((valeur, poids))
+    paire("permeabilite_q4pa", nombre(g, "Permeabilite/Q4PaSurf"), shab)
+    for p in g.findall("Paroi_opaque_Collection/Paroi_Opaque"):
+        a, u = v(p, "Ak", 0.0), nombre(p, "Uk")
+        d["a_parois"] += a
+        d["ua"] += (u or 0) * a
+        type_ = {"1": "u_mur", "2": "u_toiture", "3": "u_plancher_bas"}.get(texte(p, "Type_Paroi_Inclk"))
+        if type_ == "u_mur":
+            d["a_murs"] += a
+        if type_:
+            paire(type_, u, a)
+    for baie in g.findall("Baie_Collection/Baie"):
+        a = v(baie, "Ab", 0.0)
+        d["a_baies"] += a
+        d["ua"] += (nombre(baie, "Usp_Vert") or 0) * a
+        if v(baie, "Beta", 90.0) >= 60:
+            d["a_verticales"] += a
+        paire("uw", nombre(baie, "Usp_Vert"), a)
+        for cle, saison in (("sw_e", "e"), ("sw_c", "c")):
+            if nombre(baie, f"Sw1_sp_{saison}") is not None:
+                paire(cle, sum(v(baie, f"Sw{i}_sp_{saison}", 0.0) for i in (1, 2, 3)), a)
+        paire("tl", nombre(baie, "Tli_sp"), a)
+        if texte(baie, "Choix_PM_GPM") in ("1", "2", "3", "4", "5", "6"):
+            paire("sw_protege", sum(v(baie, f"Sw{i}_ap", 0.0) for i in (1, 2, 3)), a)
+            paire("uw_protege", nombre(baie, "Uap_Vert"), a)
+        if texte(baie, "Baie_ouvrable") == "1" and v(baie, "Rouv_Max", 0.0) > 0:
+            paire("ratio_ouverture_max", nombre(baie, "Rouv_Max"), a)
+    for pt in g.findall("Lineaire_Collection/Lineaire"):
+        l, psi = v(pt, "Ll", 0.0), nombre(pt, "Psil")
+        d["ua"] += (psi or 0) * l
+        et = texte(pt, "Id_Et")
+        paire("psi_moyen", None if psi is None else psi * (b.get(et, 1.0) if et and et != "0" else 1.0), l)
+    inertie = g.find("Inertie")
+    if inertie is not None:
+        code = texte(inertie, "Type_Inertie_Quotidienne")
+        if code == "0" and nombre(inertie, "Amq_surf") is not None and nombre(inertie, "Cmq_surf") is not None:
+            rang = lambda bornes, x: max(sum(1 for bo in bornes if bo <= x) - 1, 0)
+            d["inertie"] = TABLE_INERTIE[rang(AMQ, nombre(inertie, "Amq_surf"))][rang(CMQ, nombre(inertie, "Cmq_surf"))]
+        elif code in ("1", "2", "3", "4", "5"):
+            d["inertie"] = int(code) - 1
+    return d
+
+
+def _agreger_enveloppe(groupes):
+    """Valeurs d'une zone ou d'un bâtiment à partir de ses groupes."""
+    tot = lambda cle: sum(g[cle] for g in groupes)
+    shab, surface = tot("shab"), tot("a_parois") + tot("a_baies")
+    res = {
+        "shab": shab or None, "volume": tot("volume") or None, "surface_deperditive": surface or None,
+        "compacite": surface / shab if shab else None,
+        "baies_sur_shab": 100 * tot("a_baies") / shab if shab else None,
+        "baies_sur_facades": 100 * tot("a_verticales") / (tot("a_verticales") + tot("a_murs"))
+        if tot("a_verticales") + tot("a_murs") else None,
+        "u_moyen": tot("ua") / surface if surface else None,
+        "ventilation_m3h_m2": tot("qv") / shab if tot("qv") > 0 and shab else None,
+    }
+    for cle in ("uw", "sw_e", "sw_c", "tl", "sw_protege", "uw_protege", "ratio_ouverture_max", "u_mur", "u_toiture",
+                "u_plancher_bas", "psi_moyen", "permeabilite_q4pa"):
+        paires = [p for g in groupes for p in g["paires"].get(cle, [])]
+        poids = sum(p for _, p in paires)
+        res[cle] = sum(x * p for x, p in paires) / poids if poids else None
+    classes = {}
+    for g in groupes:
+        if g["inertie"] is not None:
+            classes[g["inertie"]] = classes.get(g["inertie"], 0) + g["shab"]
+    res["inertie_quotidienne"] = CLASSES_INERTIE[max(classes, key=lambda c: (classes[c], c))] if classes else None
+    return res
+
+
+def enveloppe_reference(chemin_fichier):
+    """Indicateurs d'enveloppe attendus : {"zones": {index: valeurs}, "batiments": {index: valeurs}}."""
+    racine = ET.parse(chemin_fichier).getroot()
+    res = {"zones": {}, "batiments": {}}
+    for bat in racine.findall("RSET/Entree_Projet/Batiment_Collection/Batiment"):
+        b = {texte(et, "Index"): 1.0 if nombre(et, "b_et_ns") is None else nombre(et, "b_et_ns")
+             for et in bat.iter("Espace_Tampon_Non_Solarise")}
+        tous = []
+        for z in bat.findall("Zone_Collection/Zone"):
+            groupes = [_groupe_enveloppe(g, b) for g in z.findall("Groupe_Collection/Groupe")]
+            tous += groupes
+            if groupes:
+                res["zones"][texte(z, "Index")] = _agreger_enveloppe(groupes)
+        if tous:
+            res["batiments"][texte(bat, "Index")] = _agreger_enveloppe(tous)
+    return res
 
 
 if __name__ == "__main__":

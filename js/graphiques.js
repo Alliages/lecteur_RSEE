@@ -50,7 +50,7 @@ const CalculsGraphiques = (() => {
       absents,
       total: Object.values(valeurs).reduce((s, v) => s + v, 0),
       construction: valeurs.composant + valeurs.chantier,
-      seuil_construction: ind.ic_construction_max ?? null,
+      seuil_construction: EvaluationIndicateurs.evaluer(INDICATEURS.exigences.find((d) => d.cle === "ic_construction"), ind).seuil,
       energie_absente: lu === null,
       energie_saisie: lu === null && saisie !== null && saisie !== undefined,
     };
