@@ -86,7 +86,7 @@ const Composants = (() => {
   const COMPARATEURS = {
     position: comparerPosition,
     nom: (a, b) => (a.nom || "").localeCompare(b.nom || "", "fr", { sensitivity: "base" }),
-    type: (a, b) => (Number(a.type_donnees) || 0) - (Number(b.type_donnees) || 0),
+    type: (a, b) => (Number(typeDonneesLu(a).code) || 0) - (Number(typeDonneesLu(b).code) || 0),
     quantite: (a, b) => (a.quantite ?? -Infinity) - (b.quantite ?? -Infinity),
     dve: (a, b) => (a.dve ?? -Infinity) - (b.dve ?? -Infinity),
   };
@@ -97,13 +97,13 @@ const Composants = (() => {
     return lignes.slice().sort((a, b) => sens * cmp(a, b) || comparerPosition(a, b));
   }
 
-  // Filtres : texte (nom, identifiants, commentaire), contributeur, lot, type de donnée
+  // Filtres : texte (nom, identifiants, commentaire), contributeur, lot, type de donnée (corrigé, voir typeDonneesLu)
   function filtrer(lignes, f) {
     const recherche = (f.recherche || "").trim().toLowerCase();
     return lignes.filter((l) => {
       if (f.contributeur && l.contributeur !== f.contributeur) return false;
       if (f.lot && l.lot !== f.lot) return false;
-      if (f.type && l.type_donnees !== f.type) return false;
+      if (f.type && typeDonneesLu(l).code !== f.type) return false;
       if (recherche) {
         const texte = [l.nom, l.id_fiche, l.id_produit, l.commentaire].filter(Boolean).join(" ").toLowerCase();
         if (!texte.includes(recherche)) return false;

@@ -121,8 +121,19 @@ const OngletComposants = (() => {
       if (avecBatiment) tr.append(creer("td", null, l.batiment ? nomBatiment(l.batiment) : "Parcelle"));
       tr.append(cellulePosition(l), celluleFiche(l));
       const type = creer("td");
-      const v = valeurCodee("type_donnees", l.type_donnees);
-      if (v) type.append(v);
+      const lu = typeDonneesLu(l);
+      if (lu.raison) {
+        // Type corrigé : libellé du type retenu, code écrit par le logiciel à côté
+        const v = creer("span", "valeur-codee");
+        v.append(document.createTextNode(libelleCode("type_donnees", lu.code) + " "));
+        v.append(creer("span", "code", `code ${l.type_donnees} dans le RSEE`));
+        v.title = `Type corrigé d'après ${lu.raison} : le logiciel a écrit le code ${l.type_donnees}` +
+          ` (${libelleCode("type_donnees", l.type_donnees) || "inconnu"}).`;
+        type.append(v);
+      } else {
+        const v = valeurCodee("type_donnees", l.type_donnees);
+        if (v) type.append(v);
+      }
       const unite = creer("td");
       const u = valeurCodee("unite_uf", l.unite_uf);
       if (u) unite.append(u);
@@ -178,7 +189,7 @@ const OngletComposants = (() => {
       .filter((c) => toutes.some((l) => l.contributeur === c))
       .map((c) => [c, nomContributeur(c)]);
     const lots = Composants.valeursDistinctes(toutes, "lot").map((r) => [r, `${r} — ${nomLot(r)}`]);
-    const types = Composants.valeursDistinctes(toutes, "type_donnees")
+    const types = Composants.valeursDistinctes(toutes.map((l) => ({ type: typeDonneesLu(l).code })), "type")
       .map((t) => [t, (libelleCode("type_donnees", t) || "Type") + ` (code ${t})`]);
     const fContrib = listeFiltre("Contributeur", "contributeur", contributeurs);
     const fLot = listeFiltre("Lot", "lot", lots);

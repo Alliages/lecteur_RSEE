@@ -1,11 +1,15 @@
 ﻿champ;code;libelle;statut;indice
-type_donnees;1;FDES;déduit;fiches produits nommées (plaques de plâtre, fenêtres, canalisations…)
-type_donnees;2;PEP;déduit;équipements électriques et CVC (bouches, ascenseurs, thermostats)
-type_donnees;3;Donnée par défaut (DED);déduit;noms « DONNEE ENVIRONNEMENTALE PAR DEFAUT »
-type_donnees;5;Donnée conventionnelle;déduit;noms « DONNEE ENVIRONNEMENTALE CONVENTIONNELLE » (fluides frigorigènes)
-type_donnees;6;Lot ou sous-lot forfaitaire;déduit;noms « [RE2020] Lot forfaitaire » / « Sous-lot forfaitaire »
-type_donnees;7;Fiche configurée;déduit;présence de donnees_configurateur (bétons)
-type_donnees;10;Réemploi;déduit;nom « … - Réemploi »
+type_donnees;1;FDES;déduit;id_produit INIES_I… (FDES individuelle) ou INIES_C… (FDES collective). Vizcab code 1 les fiches individuelles, PEP compris : le type affiché suit l'identifiant
+type_donnees;2;PEP;déduit;id_produit au format PEP ecopassport ABCD-00000-V00.00-FR. Vizcab code 2 les fiches collectives, FDES comprises : le type affiché suit l'identifiant
+type_donnees;3;Donnée par défaut (DED);déduit;id_produit INIES_D…, noms « DONNEE ENVIRONNEMENTALE PAR DEFAUT ». SustainEcho y code aussi les lots forfaitaires
+type_donnees;5;Donnée conventionnelle (fluide frigorigène);déduit;sous-lot 8.7, id_produit INIES_DFLU…, noms « DONNEE ENVIRONNEMENTALE CONVENTIONNELLE »
+type_donnees;6;Lot ou sous-lot forfaitaire;déduit;noms « [RE2020] Lot forfaitaire » / « Sous-lot forfaitaire ». SustainEcho y code les fluides frigorigènes
+type_donnees;7;Fiche configurée;déduit;présence de donnees_configurateur et id_base ≠ 0 (bétons, acier, protections solaires)
+type_donnees;10;Réemploi;déduit;nom « … - Réemploi », id_fiche 27546
+type_donnees;11;Fiche individuelle, FDES ou PEP (format 2025);déduit;format 2025.D1 (Pleiades 6.26) : id_produit INIES_I… ou PEP ecopassport. Lu comme FDES (1) ou PEP (2) selon l'identifiant
+type_donnees;12;Fiche collective, FDES ou PEP (format 2025);déduit;format 2025.D1 (Pleiades 6.26) : id_produit INIES_C… ou PEP ecopassport collectif (UNIC-…). Lu comme FDES (1) ou PEP (2) selon l'identifiant
+type_donnees;13;Donnée par défaut (DED, format 2025);déduit;format 2025.D1 (Pleiades 6.26) : 100 % des id_produit en INIES_D…, noms « DONNEE ENVIRONNEMENTALE PAR DEFAUT ». Lu comme 3
+type_donnees;14;Donnée conventionnelle : lot forfaitaire ou fluide frigorigène (format 2025);déduit;format 2025.D1 (Pleiades 6.26) : lots forfaitaires 10 et 11 et fluide R410A, noms « DONNEE ENVIRONNEMENTALE CONVENTIONNELLE ». Lu comme 5 (fluide) ou 6 (forfait)
 unite_uf;1;m³;déduit;bétons configurés « un mètre cube », épaisseur 1 m
 unite_uf;2;m²;déduit;lots forfaitaires (quantité = Sref), plaques, étanchéités
 unite_uf;3;kg;déduit;armatures, fluides frigorigènes

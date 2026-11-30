@@ -330,7 +330,8 @@ const TracesGraphiques = (() => {
       },
       notes: [
         "Composants seulement, lignes des zones regroupées comme dans l'onglet Composants. « Autres » : forfaitaire, conventionnel, réemploi. " +
-        "Les PEP extrapolées ne sont pas identifiables dans le RSEE : elles comptent comme PEP.",
+        "Les PEP extrapolées ne sont pas identifiables dans le RSEE : elles comptent comme PEP. " +
+        "Type corrigé quand l'identifiant de la fiche contredit le code du logiciel (FDES codées PEP par Vizcab, par exemple).",
       ],
     };
   }

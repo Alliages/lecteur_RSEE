@@ -15,10 +15,14 @@ const CODES_RSEE = {
     "1": { libelle: "FDES", statut: "déduit" },
     "2": { libelle: "PEP", statut: "déduit" },
     "3": { libelle: "Donnée par défaut (DED)", statut: "déduit" },
-    "5": { libelle: "Donnée conventionnelle", statut: "déduit" },
+    "5": { libelle: "Donnée conventionnelle (fluide frigorigène)", statut: "déduit" },
     "6": { libelle: "Lot ou sous-lot forfaitaire", statut: "déduit" },
     "7": { libelle: "Fiche configurée", statut: "déduit" },
     "10": { libelle: "Réemploi", statut: "déduit" },
+    "11": { libelle: "Fiche individuelle, FDES ou PEP (format 2025)", statut: "déduit" },
+    "12": { libelle: "Fiche collective, FDES ou PEP (format 2025)", statut: "déduit" },
+    "13": { libelle: "Donnée par défaut (DED, format 2025)", statut: "déduit" },
+    "14": { libelle: "Donnée conventionnelle : lot forfaitaire ou fluide frigorigène (format 2025)", statut: "déduit" },
   },
   unite_uf: {
     "1": { libelle: "m³", statut: "déduit" },
@@ -79,4 +83,45 @@ const CODES_RSEE = {
 function libelleCode(champ, code) {
   const table = CODES_RSEE[champ];
   return table && code !== null && code !== undefined && table[code] ? table[code].libelle : null;
+}
+
+/* Type de donnée d'une fiche, corrigé quand son identifiant ou son nom contredit le code.
+   Les logiciels n'emploient pas tous les codes de la même façon (docs/type_donnees_hypotheses.csv) :
+   - Vizcab code 1 les fiches individuelles et 2 les collectives, FDES ou PEP ;
+     l'identifiant tranche : INIES_I… / INIES_C… = FDES, ABCD-00000-V… = PEP ecopassport ;
+   - SustainEcho code 3 les lots forfaitaires et 6 les fluides frigorigènes ;
+   - le format RSEE 2025 (Datas_Comp version 2025.D1, Pleiades 6.26) renumérote (docs/type_donnees_format_2025.md) :
+     11 = fiche individuelle et 12 = fiche collective, FDES ou PEP (l'identifiant tranche),
+     13 = DED, 14 = donnée conventionnelle (lots forfaitaires et fluides frigorigènes).
+     Ces codes sont ramenés aux codes 1, 2, 3, 5 et 6, qui servent au tri, au filtre et aux graphiques.
+   Renvoie { code, raison } ; raison vaut null si le code du RSEE est gardé. */
+const ID_FDES_INIES = /^INIES_[IC]/;
+const ID_PEP_ECOPASSPORT = /^[A-Z]{4}-\d{5}-V\d/;
+function typeDonneesLu(l) {
+  const code = l.type_donnees;
+  const id = l.id_produit || "";
+  const nom = l.nom || "";
+  const fluide = id.startsWith("INIES_DFLU") || /fluide frigorig/i.test(nom);
+  if (code === "11" || code === "12") {
+    return ID_PEP_ECOPASSPORT.test(id)
+      ? { code: "2", raison: "la numérotation du format 2025 et son identifiant de PEP ecopassport" }
+      : { code: "1", raison: "la numérotation du format 2025 (FDES, faute d'identifiant de PEP)" };
+  }
+  if (code === "13") {
+    return /forfaitaire/i.test(nom)
+      ? { code: "6", raison: "la numérotation du format 2025 et son nom de lot ou sous-lot forfaitaire" }
+      : { code: "3", raison: "la numérotation du format 2025" };
+  }
+  if (code === "14") {
+    return fluide
+      ? { code: "5", raison: "la numérotation du format 2025 et son identifiant ou son nom de fluide frigorigène" }
+      : { code: "6", raison: "la numérotation du format 2025 (lot ou sous-lot forfaitaire)" };
+  }
+  if (code === "1" && ID_PEP_ECOPASSPORT.test(id)) return { code: "2", raison: "son identifiant de PEP ecopassport" };
+  if (code === "2" && ID_FDES_INIES.test(id)) return { code: "1", raison: "son identifiant INIES de FDES" };
+  if (code === "3" && /forfaitaire/i.test(nom)) return { code: "6", raison: "son nom de lot ou sous-lot forfaitaire" };
+  if (code === "6" && fluide) {
+    return { code: "5", raison: "son identifiant ou son nom de fluide frigorigène" };
+  }
+  return { code, raison: null };
 }

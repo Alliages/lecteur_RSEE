@@ -217,6 +217,29 @@ def main():
             for l in csv.DictReader(f, delimiter=";"):
                 codes_csv.setdefault(l["champ"], {})[l["code"]] = {"libelle": l["libelle"], "statut": l["statut"]}
         verifier(page.evaluate("CODES_RSEE") == codes_csv, "js/codes.js diffère de donnees/codes_RSEE.csv")
+        # Type de donnée corrigé (codes propres à Vizcab et SustainEcho, exemples tirés de vrais RSEE)
+        for code, id_produit, nom, attendu in [
+            ("2", "INIES_CBÉT20190724_092615", "semelle béton armé", "1"),           # Vizcab : FDES collective codée 2
+            ("1", "LGRP-00617-V02.01-FR", "Interrupteur va et vient", "2"),         # PEP codé 1
+            ("3", "INIES_DPZM20211012_091649", "[RE2020] Sous-lot forfaitaire – Sous-lot 8.4", "6"),  # SustainEcho
+            ("6", "INIES_DFLU20161116_164211", "Fluide frigorigène R410A", "5"),    # SustainEcho
+            ("6", "INIES_DBDE20211012_091819", "Lot forfaitaire CFO", "6"),
+            ("2", "KONE-00001-V01.01-FR", "Ascenseur", "2"),
+            ("1", "INIES_IPAN20130125_141810", "Panneau isolant", "1"),
+            ("3", "INIES_DFEN20170317_174056", "Fenêtre en acier", "3"),
+            # Format 2025 (Pleiades 6.26) : nouvelle numérotation, ramenée aux codes de 2022
+            ("11", "INIES_IFIB20200311_160003", "Fibraroc 35 200mm", "1"),
+            ("11", "OTIS-00004-V01.01-FR", "GEN Platform 1000 & 1600 kg", "2"),
+            ("12", "INIES_CESC20191203_105346", "Escalier droit en béton", "1"),
+            ("12", "INIES_IGOE20250709_125520", "Cornière en acier recyclé", "1"),
+            ("12", "UNIC-00030-V01.01-FR", "Bouche d'extraction d'air", "2"),
+            ("13", "INIES_DACI20180314_161853", "Acier de ferraillage - DONNEE ENVIRONNEMENTALE PAR DEFAUT", "3"),
+            ("14", "INIES_DFLU20161116_164211", "Fluide frigorigène R410A - DONNEE ENVIRONNEMENTALE CONVENTIONNELLE", "5"),
+            ("14", "INIES_DBDE20211012_091819", "[RE2020] Lot forfaitaire – Lot 10 – Bureau – Réseaux d'énergie", "6"),
+        ]:
+            lu = page.evaluate("l => typeDonneesLu(l)", {"type_donnees": code, "id_produit": id_produit, "nom": nom})
+            verifier(lu["code"] == attendu and (lu["raison"] is None) == (code == attendu),
+                     f"typeDonneesLu : code {code} « {nom} » lu {lu['code']}, attendu {attendu}")
         with open(RACINE / "donnees" / "zones_departements.txt", encoding="utf-8") as f:
             departements = {l.split("|")[1]: l.split("|")[2] for l in f.read().strip().splitlines()[1:]}
         verifier(page.evaluate("DEPARTEMENTS") == departements, "js/departements.js diffère de donnees/zones_departements.txt")

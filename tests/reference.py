@@ -10,6 +10,7 @@ Usage : python tests/reference.py chemin/vers/fichier.xml
 """
 
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -432,12 +433,39 @@ def phases_ic(el):
     return sum(float(v.text) for v in bloc.findall("valeur_phase_acv") if v.get("ref") != "Bexp")
 
 
-def nature_reference(type_donnees, nom, lot):
+def type_lu_reference(type_donnees, nom, id_produit):
+    """Code corrigé quand l'identifiant ou le nom contredit le code du logiciel
+    (Vizcab : 1/2 = individuelle/collective ; SustainEcho : forfaits en 3, fluides en 6)."""
+    nom = (nom or "").lower()
+    idp = (id_produit or "").strip()
+    est_pep = re.match(r"[A-Z]{4}-[0-9]{5}-V[0-9]", idp) is not None
+    est_fdes = idp.startswith("INIES_I") or idp.startswith("INIES_C")
+    est_fluide = idp.startswith("INIES_DFLU") or "fluide frigorig" in nom
+    # Format 2025 (Pleiades 6.26) : 11/12 = individuelle/collective, 13 = DED, 14 = conventionnelle
+    if type_donnees in ("11", "12"):
+        return "2" if est_pep else "1"
+    if type_donnees == "13":
+        return "6" if "forfaitaire" in nom else "3"
+    if type_donnees == "14":
+        return "5" if est_fluide else "6"
+    if type_donnees == "1" and est_pep:
+        return "2"
+    if type_donnees == "2" and est_fdes:
+        return "1"
+    if type_donnees == "3" and "forfaitaire" in nom:
+        return "6"
+    if type_donnees == "6" and (idp.startswith("INIES_DFLU") or "fluide frigorig" in nom):
+        return "5"
+    return type_donnees
+
+
+def nature_reference(type_donnees, nom, lot, id_produit=None):
     """Nature d'une fiche, écrite à partir des règles (pas du code JS)."""
+    type_donnees = type_lu_reference(type_donnees, nom, id_produit)
     if type_donnees in ("5", "6"):
         return "forfaitaire"
     if type_donnees == "3":
-        return "forfaitaire" if "forfaitaire" in (nom or "").lower() else "ded"
+        return "ded"
     if type_donnees == "1":
         return "fdes"
     if type_donnees == "2":
@@ -478,7 +506,7 @@ def graphiques_reference(chemin_fichier):
             for parent, lot in [(c, None)] + [(l, l.get("ref")) for l in c.findall("lot")] + \
                     [(s, l.get("ref")) for l in c.findall("lot") for s in l.findall("sous_lot")]:
                 for d in parent.findall("donnees_composant"):
-                    n = nature_reference(d.findtext("type_donnees"), d.findtext("nom"), lot or 0)
+                    n = nature_reference(d.findtext("type_donnees"), d.findtext("nom"), lot or 0, d.findtext("id_produit"))
                     natures[n] = natures.get(n, 0) + 1
         resultat[texte(b, "index")]["natures_lignes"] = natures
         resultat[texte(b, "index")]["nb_zones"] = len(b.findall("zone"))

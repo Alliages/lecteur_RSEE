@@ -100,16 +100,16 @@ const CalculsGraphiques = (() => {
 
   /* ---------- Fiches ---------- */
 
-  // Forfaitaire : codes 5 et 6, et lots ou sous-lots forfaitaires codés 3 par certains logiciels
+  // Forfaitaire : codes 5 et 6, après correction des codes propres à chaque logiciel (typeDonneesLu)
   function estForfaitaire(l) {
-    const t = l.type_donnees;
-    return t === "5" || t === "6" || (t === "3" && /forfaitaire/i.test(l.nom || ""));
+    const t = typeDonneesLu(l).code;
+    return t === "5" || t === "6";
   }
 
   // Nature d'une fiche (clé de REGLAGES_GRAPHIQUES.natures)
   function natureFiche(l) {
     if (estForfaitaire(l)) return "forfaitaire";
-    switch (l.type_donnees) {
+    switch (typeDonneesLu(l).code) {
       case "1": return "fdes";
       case "2": return "pep";
       case "3": return "ded";

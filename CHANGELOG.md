@@ -1,5 +1,28 @@
 # CHANGELOG — lecteur_RSEE
 
+## 0.9.19 — 2026-11-30
+
+Type de donnée des fiches : codes corrigés quand le logiciel ne suit pas l'usage commun.
+
+- Constat sur 23 RSEE (`docs/type_donnees_hypotheses.csv`) : Pleiades, ClimaWin et One Click LCA
+  codent 1 les FDES et 2 les PEP, alors que Vizcab code 1 les fiches individuelles et 2 les
+  collectives, FDES ou PEP (des centaines de bétons et de canalisations lus comme PEP). SustainEcho
+  code 3 les lots forfaitaires et 6 les fluides frigorigènes.
+- Nouvelle fonction `typeDonneesLu` (`js/codes.js`) : l'identifiant tranche (INIES_I…/INIES_C… =
+  FDES, ABCD-00000-V… = PEP ecopassport), le nom repère les lots forfaitaires et les fluides.
+- Onglet Composants : libellé du type corrigé, « code N dans le RSEE » à côté et raison en
+  infobulle ; filtre et tri sur le type corrigé. Graphiques : nature des fiches sur le type corrigé.
+- Table des codes : code 5 renommé « Donnée conventionnelle (fluide frigorigène) », indices
+  complétés par les préfixes INIES.
+- Tests : règles réécrites dans la référence Python, cas tirés de vrais RSEE.
+- Format RSEE 2025 (`Datas_Comp version="2025.D1.0.0"`, Pleiades 6.26) : nouvelle numérotation des
+  types, constatée sur un RSEE (`docs/type_donnees_format_2025.md`). 11 = fiche individuelle et
+  12 = fiche collective, FDES ou PEP ; 13 = DED ; 14 = donnée conventionnelle (lots forfaitaires et
+  fluides). Avant cette correction, 267 composants sur 292 s'affichaient en code brut et étaient
+  classés « Autres » dans les graphiques. `typeDonneesLu` les ramène aux codes 1, 2, 3, 5 et 6
+  (l'identifiant tranche entre FDES et PEP, le nom entre fluide et forfait) ; libellés ajoutés à la
+  table des codes, cas de test tirés de ce RSEE.
+
 ## 0.9.18 — 2026-11-29
 
 Jalons RE2020 : seuils Ic construction estimés quand le RSEE ne les donne pas (11 RSEE de test sur 15).
