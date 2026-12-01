@@ -9,7 +9,7 @@
 
 const REGLAGES = {
   // Version affichée (doit rester identique au fichier VERSION)
-  version: "0.9.20",
+  version: "0.9.22",
 
   // Extensions acceptées à l'import
   extensions_acceptees: [".xml"],

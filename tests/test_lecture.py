@@ -809,6 +809,37 @@ def main():
                 texte_carte = page.inner_text("[data-graphique=contributeurs]")
                 verifier("saisi à la main" in texte_carte, "mention de la valeur saisie absente")
                 verifier("123" in page.text_content("[data-graphique=contributeurs] table"), "valeur saisie absente du tableau")
+
+                # Export (0.9.22) : un bouton PNG par graphique tracé, un bouton CSV par tableau
+                nb_traces = page.locator(".graphique.avec-trace").count()
+                nb_tableaux = page.locator(".donnees-graphique").count()
+                verifier(page.locator(".bouton-export:visible", has_text="PNG").count() == nb_traces, "boutons d'export PNG")
+                verifier(page.locator(".bouton-export:visible", has_text="CSV").count() == nb_tableaux, "boutons d'export CSV")
+                with page.expect_download() as telechargement:
+                    page.locator("[data-graphique=contributeurs] .bouton-export", has_text="CSV").click()
+                dl = telechargement.value
+                texte = Path(dl.path()).read_bytes().decode("utf-8")
+                verifier(dl.suggested_filename == "sans_energie_contributeurs_" + page.evaluate("ExportGraphiques.nomFichier([Etat.modele.batiments[0].nom], 'csv')"),
+                         f"nom du CSV exporté : {dl.suggested_filename}")
+                verifier(texte.startswith("\ufeffGraphique;Répartition de l'impact carbone par contributeur"), "en-tête du CSV exporté")
+                lignes_csv = texte.split("\r\n")
+                entete = lignes_csv.index(";" + ";".join(page.eval_on_selector_all("[data-graphique=contributeurs] thead th", "t => t.map(x => x.textContent)")[1:]))
+                ligne_bat = lignes_csv[entete + 1].split(";")
+                verifier(ligne_bat[3] == "123", f"Ic énergie saisi dans le CSV : {ligne_bat}")
+                verifier(all(re.fullmatch(r"-?\d+(,\d+)?%?|", c) for c in ligne_bat[1:]), f"nombres du CSV illisibles par Excel : {ligne_bat}")
+                # Cellules : séparateurs de milliers retirés, « – » vide, point-virgule protégé
+                cellules = page.evaluate(r"""() => ExportGraphiques.texteCSV({ titre: 'T', id: 'x' },
+                    { tableau: { colonnes: ['a', 'b', 'c', 'd'], lignes: [['1\u202f234,5', '\u2212 12 %', '\u2013', 'x;y']] } },
+                    { vue: 'V', fichier: 'F' }).split('\r\n')[5]""")
+                verifier(cellules == '1234,5;-12%;;"x;y"', f"cellules du CSV : {cellules}")
+                with page.expect_download() as telechargement:
+                    page.locator("[data-graphique=natures] .bouton-export", has_text="PNG").click()
+                png = Path(telechargement.value.path()).read_bytes()
+                largeur_png, hauteur_png = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+                largeur_ecran = page.evaluate("document.querySelector('[data-graphique=natures] .graphique').clientWidth")
+                verifier(png[:8] == b"\x89PNG\r\n\x1a\n" and largeur_png == 2 * (largeur_ecran + 2 * 24) and hauteur_png > 2 * 600,
+                         f"image PNG exportée : {largeur_png} × {hauteur_png}")
+                verifier(page.locator(".erreur-export").count() == 0, "erreur pendant l'export")
                 page.click("[data-onglet=synthese]")
 
             print("3 quater. Lots à 0 : non renseigné sans phases")

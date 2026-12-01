@@ -1047,6 +1047,23 @@ th[aria-sort="descending"] .tri::after { content: " ↓"; opacity: 1; }
 .donnees-graphique .tableau thead th { background: var(--survol-hub); color: var(--noir-hub); }
 .donnees-graphique .defilement { margin-top: 8px; }
 
+/* Export d'un graphique : image PNG et données CSV */
+.export-graphique { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.bouton-export {
+  padding: 6px 14px;
+  background: var(--carte);
+  color: var(--noir-hub);
+  border: var(--trait) solid var(--encre);
+  border-radius: var(--rayon-petit);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bouton-export:hover, .bouton-export:focus-visible { background: var(--survol-hub); }
+.bouton-export:disabled { opacity: 0.6; cursor: progress; }
+.erreur-export { margin: 0; }
+.export-graphique[hidden], .bouton-export[hidden] { display: none; }
+
 /* Légende des contributeurs : le cadre regroupe ce qui compte dans l'Ic construction */
 .legende-contributeurs {
   display: flex;
@@ -1121,5 +1138,5 @@ th[aria-sort="descending"] .tri::after { content: " ↓"; opacity: 1; }
   .donnees-graphique summary,
   .calcul-zone > summary,
   .composition-batiment > summary { min-height: 44px; padding-block: 12px; }
-  .tri { min-height: 44px; }
+  .tri, .bouton-export { min-height: 44px; }
 }

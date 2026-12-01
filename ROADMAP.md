@@ -86,6 +86,7 @@ Ordre : contributeurs, lots, écarts aux seuils, sous-lots, types de fiches, nat
 - [x] StockC face aux niveaux du label bâtiment biosourcé (15, 25, 45 kg C/m²) (G8)
 - [x] Logo du HUB en haut à droite de chaque graphique, titres et « Voir les données » en noir, tableau de données en jaune HUB
 - [x] Enveloppe face aux logements de référence : indicateurs lus dans les entrées du RSET (baies, parois, ponts thermiques, air, inertie, forme), situés entre les niveaux performant / moyen / faible de l'explorateur Bbio / DH (0.9.12)
+- [x] Export de chaque graphique : image PNG (titre, logo, légende, cartes des macro-lots) et chiffres en CSV pour Excel (0.9.22)
 - [ ] Niveaux de classement à renseigner dans `donnees/classement_enveloppe.csv` : surface habitable, volume, surface déperditive, compacité, baies / surface habitable, baies / façades, U moyen, Sw hiver
 
 ### Accessibilité et finitions

@@ -5,7 +5,8 @@
    une barre pour un bâtiment ou une zone, une barre par bâtiment pour le
    projet. Chaque fonction renvoie { traces, layout, tableau, notes } ou
    { message } si le graphique n'a pas de sens pour cette vue ; sans
-   traces, seuls le tableau et les notes sont affichés.
+   traces, seuls le tableau et les notes sont affichés. annexes : tableaux
+   ajoutés à l'export CSV (chiffres des cartes des macro-lots).
 
    Plotly interprète quelques balises dans ses textes : les noms venant du
    RSEE passent par propre() pour qu'un fichier ne puisse rien y injecter.
@@ -375,6 +376,7 @@ const TracesGraphiques = (() => {
 
     const total = lignes.reduce((s, l) => s + l.total, 0);
     const nbEntites = entites.filter((e) => e.lignes.length).length;
+    const macro = C.fichesMacroLots(entites);
     return {
       traces,
       layout: miseEnPage({
@@ -384,7 +386,7 @@ const TracesGraphiques = (() => {
         yaxis: { type: "category", autorange: "reversed", automargin: true, ticksuffix: ECART_LIBELLE, fixedrange: true },
         legend: legendeBas(),
       }),
-      cartes: C.fichesMacroLots(entites).map((m) => ({
+      cartes: macro.map((m) => ({
         nom: m.macro.nom,
         couleur: m.macro.couleur,
         lots: m.macro.texte_lots,
@@ -397,6 +399,15 @@ const TracesGraphiques = (() => {
         colonnes: ["Lot", ...presentes.map((n) => n.libelle), "Fiches"],
         lignes: lignes.map((l) => [R.lots_longs[l.lot], ...presentes.map((n) => nombre(l.compte[n.cle] || 0)), nombre(l.total)]),
       },
+      // Chiffres des cartes des macro-lots, repris dans l'export CSV
+      annexes: [{
+        titre: "Macro-lots (en nombre de fiches)",
+        colonnes: ["Macro-lot", "Lots", "FDES / PEP", "DED + forfaitaire", "DED", "Forfaitaire", "Fiches", ...(plusieurs ? ["Bâtiments"] : [])],
+        lignes: macro.map((m) => [
+          m.macro.nom, m.macro.texte_lots, pourcent(m.part_specifique), pourcent(m.part_defaut),
+          pourcent(m.part_ded), pourcent(m.part_forfaitaire), nombre(m.fiches), ...(plusieurs ? [nombre(m.nb_entites)] : []),
+        ]),
+      }],
       notes: [`${nombre(total)} fiches${plusieurs ? `, ${nbEntites} bâtiments` : ""}.`, ...notes],
     };
   }

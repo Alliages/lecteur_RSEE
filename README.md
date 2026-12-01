@@ -2,7 +2,7 @@
 
 <img src="images/logo.svg" alt="Logo" width="120">
 
-[![Version](https://img.shields.io/badge/version-0.9.20-af1d29.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.22-af1d29.svg)](CHANGELOG.md)
 [![Licence](https://img.shields.io/github/license/Alliages/lecteur_RSEE.svg)](LICENSE)
 [![Tout en local](https://img.shields.io/badge/traitement-100%25%20local-brightgreen.svg)](#confidentialité)
 [![Page](https://img.shields.io/badge/page-en%20ligne-ff6800.svg)](https://alliages.github.io/lecteur_RSEE/)
@@ -60,7 +60,7 @@ chaque groupe DH a été rattaché, d'après la structure du RSET, à vérifier.
 | **Informations** | Opération (n° de permis, dates, avancement), localisation (zone climatique, altitude, zone sismique, sol, carte), acteurs (maîtrise d'ouvrage et d'œuvre, bureaux d'études), bâtiments, zones (usage, Sref, logements, niveaux, ascenseurs) et parcelle. |
 | **Indicateurs** | Exigences par famille (bioclimatique, énergie, carbone, confort d'été), calcul détaillé des seuils (coefficients de modulation), consommation d'énergie finale par poste (somme = Cef, mobilier pour information), heures d'inconfort, risques, et composition de l'Ic. |
 | **Composants** | Impacts par lot et sous-lot, puis tableau de tous les composants et services : fiche, type de donnée, quantité, unité, DVE. Recherche, filtres (contributeur, lot, type de fiche) et tri par colonne. Identifiants INIES en lien vers base-inies.fr. |
-| **Graphiques du HUB** | Graphiques aux couleurs du [HUB des prescripteurs bas carbone](https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/) appliqués au bâtiment ouvert : impact par contributeur et par lot, sous-lots les plus impactants, écarts aux seuils, fiches par type et par nature, stock de carbone face au label biosourcé. Chaque graphique a son tableau de données (« Voir les données »). |
+| **Graphiques du HUB** | Graphiques aux couleurs du [HUB des prescripteurs bas carbone](https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/) appliqués au bâtiment ouvert : impact par contributeur et par lot, sous-lots les plus impactants, écarts aux seuils, fiches par type et par nature, stock de carbone face au label biosourcé. Chaque graphique a son tableau de données (« Voir les données ») et deux boutons d'export : image PNG (titre, logo du HUB, légende) et données CSV pour Excel. |
 
 ![Onglet Indicateurs : calcul des seuils d'une zone](docs/capture_indicateurs.png)
 
@@ -103,7 +103,8 @@ Version courante : voir [VERSION](VERSION) (0.9.x, outil fonctionnel). Historiqu
 - Une page HTML, des scripts classiques (pas de modules ni de compilation) et une feuille de style.
 - Seule dépendance : Plotly.js basic 2.35.2 (licence MIT), copié dans `js/` et chargé à la première
   ouverture de l'onglet Graphiques.
-- Sécurité : `index.html` impose une politique CSP (`default-src 'none'`, `connect-src 'none'`) ; les
+- Sécurité : `index.html` impose une politique CSP (`default-src 'none'`, `connect-src 'none'` ; images
+  `blob:` locales admises pour l'export des graphiques) ; les
   textes issus du RSEE sont insérés avec `textContent`, jamais en HTML, et nettoyés avant d'entrer dans un
   graphique : un fichier ne peut ni envoyer de données ni injecter de code.
 - Séparation nette : les fichiers « sans interface » (lecture, calculs, formats) ne touchent pas au DOM et
@@ -148,6 +149,7 @@ flowchart TD
     subgraph interface["Interface"]
         com["interface_commun.js<br/>icônes, légendes, sections"]
         tra["graphiques_traces.js<br/>tracés Plotly"]
+        exp["export_graphiques.js<br/>image PNG et CSV"]
         plo["plotly-basic.min.js<br/>chargé à la demande"]
         ong["onglet_synthese.js<br/>onglet_informations.js<br/>onglet_indicateurs.js<br/>onglet_composants.js<br/>onglet_graphiques.js"]
         int["interface.js<br/>import, arborescence, navigation"]
@@ -183,6 +185,8 @@ flowchart TD
     gra --> tra
     plo --> tra
     tra --> ong
+    regg --> exp
+    exp --> ong
     com --> ong
     ong --> int
     int --> html
@@ -211,6 +215,7 @@ flowchart TD
 | `js/seuils.js` | Mise en forme de la modulation des seuils lue dans le RSEE, contrôle de l'écart, lien vers l'outil externe. |
 | `js/graphiques.js` | Calculs des graphiques (sommes, comptages, comparaisons) à partir du modèle. |
 | `js/graphiques_traces.js` | Tracé Plotly des graphiques 2 à 8 pour un bâtiment. |
+| `js/export_graphiques.js` | Export d'un graphique : image PNG composée comme à l'écran, données CSV (point-virgule, virgule décimale). |
 | `js/plotly-basic.min.js` | Bibliothèque Plotly.js basic 2.35.2. |
 | `js/interface_commun.js` | Éléments communs : icônes, état du modèle ouvert, légendes, sections, tableaux. |
 | `js/onglet_*.js` | Un fichier par onglet : synthèse, informations, indicateurs, composants, graphiques. |

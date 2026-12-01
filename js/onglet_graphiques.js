@@ -128,7 +128,12 @@ const OngletGraphiques = (() => {
     if (p.min !== undefined) champ.min = p.min;
     if (p.max !== undefined) champ.max = p.max;
     champ.value = p.valeur ?? "";
+    // Redessine seulement si la valeur a changé : le champ renvoie « change » en perdant le focus,
+    // et redessiner sous un clic ferait disparaître le bouton visé (export, par exemple)
+    let derniere = champ.value;
     champ.addEventListener("change", () => {
+      if (champ.value === derniere) return;
+      derniere = champ.value;
       p.appliquer(champ.value === "" ? null : Number(champ.value));
       redessiner();
     });
@@ -136,8 +141,45 @@ const OngletGraphiques = (() => {
     return label;
   }
 
-  // Carte d'un graphique ; le contenu est reconstruit quand un réglage change
-  function carteGraphique(def) {
+  // Barre d'export sous un graphique : image PNG (si tracé) et données CSV (si tableau).
+  // Créée une fois par carte et seulement mise à jour au redessin : un champ qui perd le focus
+  // redessine la carte, et des boutons recréés à ce moment-là perdraient le clic.
+  function barreExport(def, zone, exportation) {
+    const barre = creer("div", "export-graphique");
+    let spec = null;
+    const bouton = (texte, action) => {
+      const b = creer("button", "bouton-export", texte);
+      b.type = "button";
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        barre.querySelector(".erreur-export")?.remove();
+        try {
+          await action(spec);
+        } catch (e) {
+          console.error(e); // détail pour le débogage
+          barre.append(creer("span", "note erreur-export", "Le fichier n'a pas pu être créé."));
+        } finally {
+          b.disabled = false;
+        }
+      });
+      return b;
+    };
+    const png = bouton("Télécharger l'image (PNG)", (s) => ExportGraphiques.exporterImage(def, s, exportation, zone));
+    const csv = bouton("Télécharger les données (CSV)", (s) => ExportGraphiques.exporterCSV(def, s, exportation));
+    barre.append(png, csv);
+    const mettreAJour = (nouvelle) => {
+      spec = nouvelle;
+      png.hidden = !spec.traces;
+      csv.hidden = !spec.tableau;
+      barre.hidden = png.hidden && csv.hidden;
+      barre.querySelector(".erreur-export")?.remove();
+    };
+    return { barre, mettreAJour };
+  }
+
+  // Carte d'un graphique ; le contenu est reconstruit quand un réglage change.
+  // exportation : nom de la vue et du fichier, repris dans les fichiers exportés
+  function carteGraphique(def, exportation) {
     const carte = creer("article", "carte carte-graphique");
     carte.dataset.graphique = def.id;
     const logo = creer("img", "logo-hub");
@@ -149,11 +191,13 @@ const OngletGraphiques = (() => {
     const legende = creer("div");
     const zone = creer("div", "graphique");
     const suite = creer("div");
-    carte.append(parametres, legende, zone, suite);
+    const exporter = barreExport(def, zone, exportation);
+    carte.append(parametres, legende, zone, suite, exporter.barre);
 
     const dessiner = () => {
       const spec = def.construire(zone.clientWidth || el.detail.clientWidth);
       suite.replaceChildren();
+      exporter.mettreAJour(spec);
       if (spec.message) {
         suite.append(creer("p", "note", spec.message));
         return;
@@ -198,7 +242,11 @@ const OngletGraphiques = (() => {
       if (vue !== vueCourante) return;
     }
     const contexte = { etat: etatGraphiques, type: noeud.type };
-    const cartes = TracesGraphiques.liste(entitesDuNoeud(noeud), contexte).map(carteGraphique);
+    const exportation = {
+      fichier: Etat.modele.fichier,
+      vue: noeud.type === "projet" ? `Projet ${Etat.modele.projet.nom}` : noeud.nom,
+    };
+    const cartes = TracesGraphiques.liste(entitesDuNoeud(noeud), contexte).map((def) => carteGraphique(def, exportation));
     el.detail.replaceChildren(...cartes.map((c) => c.carte));
     // Tracé une fois les cartes dans la page : Plotly a besoin de leur largeur
     for (const c of cartes) c.dessiner();

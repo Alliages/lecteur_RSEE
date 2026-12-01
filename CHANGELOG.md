@@ -1,5 +1,26 @@
 # CHANGELOG — lecteur_RSEE
 
+## 0.9.22 — 2026-12-01
+
+Graphiques du HUB : export de l'image et des chiffres de chaque graphique.
+
+- Deux boutons sous chaque graphique : « Télécharger l'image (PNG) » et « Télécharger les données (CSV) ».
+- Image : titre, sous-titre, logo du HUB, légende des contributeurs, graphique et cartes des macro-lots,
+  comme à l'écran, en double résolution ; en pied, la vue, le nom du fichier et la version. Page ouverte
+  depuis le disque (`file://`) : image sans le logo, le navigateur interdisant de le lire dans un canevas
+  (le logo y est sur GitHub Pages).
+- CSV pour Excel en français : point-virgule, virgule décimale, UTF-8 avec BOM, nombres sans espace des
+  milliers, valeur absente = cellule vide. En tête : graphique, sous-titre, vue, fichier ; puis le tableau
+  « Voir les données », les chiffres des cartes des macro-lots (nature des fiches) et les notes.
+- Nom des fichiers : `<RSEE>_<graphique>_<vue>.png` / `.csv`, sans accents.
+- CSP : images `blob:` admises (Plotly crée l'image du graphique par une URL `blob:` locale) ; toujours
+  aucune connexion possible.
+- Nouveau fichier `js/export_graphiques.js` ; réglages de l'export dans `REGLAGES_GRAPHIQUES.export`.
+- Champs des graphiques (Ic énergie saisi, nombre de sous-lots) : la carte n'est redessinée que si la
+  valeur change, et les boutons d'export restent en place au redessin (saisir puis cliquer directement
+  sur un bouton perdait le clic).
+- Tests : boutons d'export, CSV (nom, en-tête, Ic énergie saisi, nombres lisibles par Excel) et taille du PNG.
+
 ## 0.9.20 — 2026-12-01
 
 Corrections issues d'un audit du code : lecture plus sûre, doublons retirés, tests utilisables sans RSEE.

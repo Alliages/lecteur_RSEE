@@ -50,6 +50,21 @@ const REGLAGES_GRAPHIQUES = {
   // Logo affiché en haut à droite de chaque graphique
   logo_hub: "images/HUB-BC_logo.png",
 
+  // Export de chaque graphique : image PNG (titre, logo, légende, graphique, cartes) et données CSV
+  export: {
+    echelle: 2,              // résolution de l'image : 2 = deux fois la taille à l'écran
+    marge: 24,               // marge autour de l'image (px à l'écran)
+    hauteur_logo: 70,        // logo du HUB en haut à droite (px)
+    titre: 20,               // tailles de police (px)
+    sous_titre: 14,
+    legende: 13,
+    pied: 11,
+    couleur_titre: "#000000",
+    couleur_doux: "#5D5A69",
+    contour_cartes: "#C9C8CF",
+    separateur_csv: ";",     // Excel en français : point-virgule, virgule décimale
+  },
+
   // Sous-lots les plus impactants : nombre affiché par défaut et bornes
   top_n_defaut: 10,
   top_n_min: 3,

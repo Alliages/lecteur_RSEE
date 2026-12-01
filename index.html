@@ -6,7 +6,7 @@
   <title>Lecteur RSEE</title>
   <meta name="description" content="Lecture d'un RSEE RE2020 dans le navigateur, sans envoi du fichier.">
   <!-- Garantit que la page ne peut rien envoyer : aucune connexion, scripts et images locaux seulement -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -83,6 +83,7 @@
   <script src="js/reglages_graphiques.js"></script>
   <script src="js/graphiques.js"></script>
   <script src="js/graphiques_traces.js"></script>
+  <script src="js/export_graphiques.js"></script>
   <script src="js/reglages_seuils.js"></script>
   <script src="js/seuils.js"></script>
   <script src="js/classement_enveloppe.js"></script>
