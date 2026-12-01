@@ -61,22 +61,10 @@ const EnveloppeRSET = (() => {
     { cle: "faible", libelle: "faible" },
   ];
 
-  /* ---------- Lecture XML (enfants directs) ---------- */
+  /* ---------- Lecture XML (enfants directs) : outils de js/lecture.js, chargé avant ---------- */
 
-  const enfant = (el, nom) => (el ? Array.from(el.children).find((c) => c.tagName === nom) || null : null);
-  const enfants = (el, nom) => (el ? Array.from(el.children).filter((c) => c.tagName === nom) : []);
+  const { enfant, enfants, texte, nombre } = LectureRSEE.outils;
   const collection = (el, nomCollection, nom) => enfants(enfant(el, nomCollection), nom);
-  function texte(el, nom) {
-    const c = enfant(el, nom);
-    const t = c ? c.textContent.trim() : "";
-    return t === "" ? null : t;
-  }
-  function nombre(el, nom) {
-    const t = texte(el, nom);
-    if (t === null) return null;
-    const n = Number(t.replace(",", "."));
-    return Number.isFinite(n) ? n : null;
-  }
   const somme = (el, noms) => noms.reduce((s, n) => s + (nombre(el, n) ?? 0), 0);
 
   function secteur(alpha) {

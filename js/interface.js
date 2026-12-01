@@ -135,8 +135,13 @@
     el.message.hidden = false;
   }
 
+  // Numéro de la dernière ouverture : un fichier lent à lire, ouvert avant un autre,
+  // ne remplace pas celui-ci en arrivant après lui
+  let derniereOuverture = 0;
+
   async function ouvrir(fichier) {
     if (!fichier) return;
+    const ouverture = ++derniereOuverture;
     const M = REGLAGES.messages;
     el.message.hidden = true;
     el.texteDepot.replaceChildren(creer("span", "nom-fichier", fichier.name));
@@ -146,13 +151,22 @@
     try {
       octets = await fichier.arrayBuffer();
     } catch (e) {
+      if (ouverture !== derniereOuverture) return;
       return echec(M.lecture);
     }
+    if (ouverture !== derniereOuverture) return;
     if (LectureRSEE.estZip(octets)) return echec(M.zip);
     const extensionOk = REGLAGES.extensions_acceptees.some((x) => fichier.name.toLowerCase().endsWith(x));
     if (!extensionOk) return echec(M.extension);
 
-    const resultat = LectureRSEE.analyser(LectureRSEE.decoder(octets), fichier.name);
+    // Structure inattendue : message d'erreur plutôt que l'ancien fichier laissé à l'écran
+    let resultat;
+    try {
+      resultat = LectureRSEE.analyser(LectureRSEE.decoder(octets), fichier.name);
+    } catch (e) {
+      console.error(e);
+      return echec(M.lecture);
+    }
     if (resultat.erreur) return echec(resultat.erreur);
 
     Etat.modele = resultat.modele;

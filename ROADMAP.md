@@ -31,6 +31,7 @@ Seule liste de suivi du projet. Cocher au fil des versions et reporter dans CHAN
 ## À corriger
 - [x] Synthèse : grille des écarts aux seuils qui déborde de sa carte entre 950 et 1100 px de large (0.9.10)
 - [x] Onglets à vue large (Indicateurs, Composants, Graphiques) : à 1360 px, les cartes de l'arborescence débordent sur le détail et masquent le début des tableaux (présent depuis au moins la 0.8.12)
+- [x] Audit du code : erreur de lecture rattrapée, ouvertures rapprochées, sous-lot sans référence, table des départements et outils XML dédoublonnés, tests sans RSEE (0.9.20)
 
 ## 0.8.x — socle (outil non fonctionnel)
 - [x] Structure : index.html, VERSION, README.md, CHANGELOG.md, ROADMAP.md

@@ -105,3 +105,11 @@ const DEPARTEMENTS = {
   "94": "Val-de-Marne",
   "95": "Val-d'Oise",
 };
+
+// Clé de la table d'un code de département lu dans le RSEE (« 1 » ou « 01 » -> « 01 », « 2A »
+// inchangé) ; null si le code est absent. Partagée par l'onglet Informations et le lien vers l'outil Seuils.
+function cleDepartement(code) {
+  if (code === null || code === undefined || code === "") return null;
+  const c = String(code).replace(/^0+(?=.)/, "");
+  return /^\d$/.test(c) ? "0" + c : c;
+}

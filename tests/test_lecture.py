@@ -2,8 +2,9 @@
 lecteur_RSEE — tests
 
 Ouvre index.html dans un navigateur sans fenêtre (Playwright) et vérifie :
-  1. la version de js/reglages.js = fichier VERSION ;
-  2. js/nomenclatures.js et js/codes.js = leurs CSV dans donnees/ ;
+  1. la version de js/reglages.js et du badge du README = fichier VERSION ;
+  2. js/nomenclatures.js et js/codes.js = leurs CSV dans donnees/, fonctions de calcul
+     sur des cas écrits à la main, RSEE synthétique (erreur de lecture, ouvertures rapprochées) ;
   3. pour chaque RSEE du dossier : le modèle JS = la référence Python
      (indicateurs, verdicts, informations, lignes de composants et services,
      regroupement par bâtiment, impacts par lot, filtres et tri),
@@ -12,7 +13,8 @@ Ouvre index.html dans un navigateur sans fenêtre (Playwright) et vérifie :
   5. les messages d'erreur (fichier non XML, XML non RSEE, RSET vide, zip,
      mauvaise extension).
 
-Les RSEE de test ne sont jamais versionnés (voir .gitignore).
+Les RSEE de test ne sont jamais versionnés (voir .gitignore). Sans RSEE dans le dossier,
+les sections 1, 2, 4 et 6 tournent quand même (contrôles qui n'ont pas besoin de fichier réel).
 Usage : python tests/test_lecture.py [dossier_rsee]   (défaut : tests/rsee)
 """
 
@@ -139,6 +141,26 @@ def comparer_enveloppe(js, attendu, nom):
         verifier(ok, f"{nom} : enveloppe {cle} JS={lu} référence={v}")
 
 
+def mini_rsee(nom):
+    """RSEE synthétique, sans donnée réelle : un bâtiment, une zone, un sous-lot sans attribut ref."""
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<projet>
+  <RSEnv version="test">
+    <entree_projet>
+      <batiment>
+        <index>1</index><nom>{nom}</nom><sref>100</sref>
+        <zone>
+          <index>1</index><sref>100</sref><usage>2</usage>
+          <contributeur><composant><lot ref="2"><sous_lot>
+            <donnees_composant><nom>Béton</nom><type_donnees>1</type_donnees><quantite>3</quantite></donnees_composant>
+          </sous_lot></lot></composant></contributeur>
+        </zone>
+      </batiment>
+    </entree_projet>
+  </RSEnv>
+</projet>"""
+
+
 def lancer_navigateur(p):
     try:
         return p.chromium.launch()
@@ -150,8 +172,7 @@ def main():
     global nb_lots_nuls
     rsee = sorted(DOSSIER_RSEE.glob("*.xml"))
     if not rsee:
-        print(f"Aucun RSEE dans {DOSSIER_RSEE}")
-        sys.exit(1)
+        print(f"Aucun RSEE dans {DOSSIER_RSEE} : contrôles sans RSEE seulement (sections 3 et capture téléphone sautées)")
     DOSSIER_CAPTURES.mkdir(parents=True, exist_ok=True)
     nomenclature = lire_nomenclature_csv()
 
@@ -169,6 +190,9 @@ def main():
         version_js = page.evaluate("REGLAGES.version")
         version_fichier = (RACINE / "VERSION").read_text(encoding="utf-8").strip()
         verifier(version_js == version_fichier, f"version JS {version_js} ≠ VERSION {version_fichier}")
+        badge = re.search(r"badge/version-([\d.]+)-", (RACINE / "README.md").read_text(encoding="utf-8"))
+        verifier(badge is not None and badge.group(1) == version_fichier,
+                 f"badge de version du README {badge and badge.group(1)} ≠ VERSION {version_fichier}")
 
         verifier(page.inner_text("[data-onglet=graphiques]") == "Graphiques du HUB", "nom de l'onglet Graphiques du HUB")
         page.hover("[data-onglet=graphiques]")
@@ -277,433 +301,7 @@ def main():
         verifier(page.evaluate("EvaluationIndicateurs.jalonApplicable('2022-01-01').par_defaut") is True, "date de PC par défaut non signalée")
         verifier(page.evaluate("EvaluationIndicateurs.jalonApplicable('2022-06-30').par_defaut") is False, "date de PC signalée à tort")
 
-        print("3. RSEE")
-        for chemin in rsee:
-            print(" -", chemin.name)
-            attendu = reference(chemin, nomenclature)
-            octets = base64.b64encode(chemin.read_bytes()).decode("ascii")
-            modele = page.evaluate("""([b64, nom]) => {
-                const bin = atob(b64), o = new Uint8Array(bin.length);
-                for (let i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i);
-                const r = LectureRSEE.analyser(LectureRSEE.decoder(o.buffer), nom);
-                return r.erreur ? { erreur: r.erreur } : r.modele;
-            }""", [octets, chemin.name])
-            verifier("erreur" not in modele, f"{chemin.name} refusé : {modele.get('erreur')}")
-            if "erreur" in modele:
-                continue
-            refs = attendu.pop("refs_inconnues")
-            statuts_attendus = attendu.pop("statuts")
-            niveaux_attendus = attendu.pop("niveaux_jalons")
-            lignes_attendues = attendu.pop("lignes")
-            lignes_parcelles = attendu.pop("lignes_parcelles")
-            comparer(modele, attendu, chemin.name)
-            alerte_refs = [a for a in modele["alertes"] if "hors nomenclature" in a]
-            verifier(bool(refs) == bool(alerte_refs), f"{chemin.name} : alerte nomenclature incohérente")
-
-            # Indicateurs d'enveloppe (entrées du RSET) : JS (js/enveloppe.js) = référence Python
-            env = enveloppe_reference(chemin)
-            for b in modele["batiments"]:
-                comparer_enveloppe(b.get("enveloppe"), env["batiments"].get(b["index"], {}), f"{chemin.name} bâtiment {b['index']}")
-                for z in b["zones"]:
-                    comparer_enveloppe(z.get("enveloppe"), env["zones"].get(z["index"], {}), f"{chemin.name} zone {z['index']}")
-
-            # Verdicts des 6 exigences par bâtiment : JS (js/indicateurs.js) = référence Python
-            for b in modele["batiments"]:
-                statuts_js = page.evaluate(
-                    "ind => EvaluationIndicateurs.evaluerTout(ind).map(e => e.statut)", b["indicateurs"])
-                verifier(statuts_js == statuts_attendus[b["index"]],
-                         f"{chemin.name} bâtiment {b['index']} : statuts JS={statuts_js} référence={statuts_attendus[b['index']]}")
-
-            # Jalons RE2020 atteints par bâtiment : JS = référence Python
-            for b in modele["batiments"]:
-                n = page.evaluate("""ind => { const n = EvaluationIndicateurs.niveauJalons(ind);
-                    return { disponible: n.disponible, atteint: n.atteint, respecte: n.jalons.map(j => j.respecte), estime: n.estime }; }""", b["indicateurs"])
-                attendu_n = dict(niveaux_attendus[b["index"]])
-                seuils_ref = attendu_n.pop("seuils_estimes")
-                verifier(n == attendu_n, f"{chemin.name} bâtiment {b['index']} : jalons JS={n} référence={attendu_n}")
-                # Seuils estimés (RSEE sans seuils de jalons) : JS (js/seuils.js) = référence Python
-                seuils_js = (b["indicateurs"].get("ic_construction_max_estime") or {}).get("seuils")
-                if seuils_ref is None or seuils_js is None:
-                    verifier(seuils_ref is None and seuils_js is None,
-                             f"{chemin.name} bâtiment {b['index']} : estimation JS={seuils_js} référence={seuils_ref}")
-                else:
-                    for a, v in seuils_ref.items():
-                        lu = seuils_js.get(str(a))
-                        verifier((v is None and lu is None) or (v is not None and lu is not None and abs(lu - v) <= 1e-6 * max(1, abs(v))),
-                                 f"{chemin.name} bâtiment {b['index']} : seuil estimé {a} JS={lu} référence={v}")
-
-            # Lignes de composants et services : JS (parcours descendant) = référence (ancêtres)
-            def cle_ligne(l):
-                q = l["quantite"]
-                return (l["contributeur"] or "", l["lot"] or "", l["sous_lot"] or "", l["sous_contributeur"] or "",
-                        l["id_fiche"] or "", l["type_donnees"] or "", l["unite_uf"] or "",
-                        round(q, 9) if q is not None else None)
-            tri = lambda t: tuple("" if x is None else str(x) for x in t)
-            for b in modele["batiments"]:
-                for z in b["zones"]:
-                    js = sorted((cle_ligne(l) for l in z["lignes"]), key=tri)
-                    verifier(js == lignes_attendues[z["index"]], f"{chemin.name} zone {z['index']} : lignes JS ≠ référence")
-                    verifier(sum(1 for l in z["lignes"] if l["contributeur"] == "composant") == z["nb_composants"],
-                             f"{chemin.name} zone {z['index']} : composants lus ≠ nombre de <donnees_composant>")
-            for i, pa in enumerate(modele["parcelles"]):
-                js = sorted((cle_ligne(l) for l in pa["lignes"]), key=tri)
-                verifier(js == lignes_parcelles[i], f"{chemin.name} parcelle {i + 1} : lignes JS ≠ référence")
-
-            # Regroupement par bâtiment : quantités totales conservées, jamais deux lignes d'une même zone
-            for b in modele["batiments"]:
-                bilan = page.evaluate("""lignes => {
-                    const g = Composants.regrouper(lignes);
-                    return {
-                        n: g.length,
-                        meme_zone: g.filter(x => x.nb_lignes !== x.zones.size).length,
-                        total: g.reduce((s, x) => s + (x.quantite || 0), 0),
-                    };
-                }""", [l for z in b["zones"] for l in z["lignes"]])
-                total_ref = sum(t[7] or 0 for z in b["zones"] for t in lignes_attendues[z["index"]])
-                verifier(abs(bilan["total"] - total_ref) <= 1e-6 * max(1, total_ref),
-                         f"{chemin.name} bâtiment {b['index']} : quantités regroupées {bilan['total']} ≠ {total_ref}")
-                verifier(bilan["meme_zone"] == 0, f"{chemin.name} bâtiment {b['index']} : lignes d'une même zone fusionnées")
-                max_zone = max(len(z["lignes"]) for z in b["zones"])
-                verifier(max_zone <= bilan["n"] <= sum(len(z["lignes"]) for z in b["zones"]),
-                         f"{chemin.name} bâtiment {b['index']} : nombre de lignes regroupées incohérent")
-                b["_nb_regroupees"] = bilan["n"]
-
-            # Filtres et tri : contrôles simples sur les lignes de la première zone
-            z0 = modele["batiments"][0]["zones"][0]["lignes"]
-            n_energie = page.evaluate("l => Composants.filtrer(l, {contributeur: 'energie'}).length", z0)
-            verifier(n_energie == sum(1 for l in z0 if l["contributeur"] == "energie"), f"{chemin.name} : filtre contributeur")
-            premiere = page.evaluate("l => Composants.trier(l, 'quantite', -1)[0].quantite", z0)
-            verifier(premiere == max(l["quantite"] for l in z0 if l["quantite"] is not None), f"{chemin.name} : tri par quantité")
-
-            # Affichage : import par le sélecteur de fichier, comme un utilisateur
-            page.set_input_files("#selecteur", str(chemin))
-            nb_attendu = 1 + len(attendu["batiments"]) + sum(len(b["zones"]) for b in attendu["batiments"]) + len(attendu["parcelles"])
-            attendre(page, f"document.querySelectorAll('.noeud').length === {nb_attendu}")
-            verifier(page.is_hidden("#message"), f"{chemin.name} : message d'erreur affiché")
-            page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + ".png")), full_page=True)
-
-            # Arborescence : un cadre par bâtiment, ses zones dedans, trait arrêté à la dernière zone
-            zones_par_cadre = page.evaluate("""() => [...document.querySelectorAll('#arbre > .groupe-batiment')]
-                .map((g) => g.querySelectorAll('.noeud[data-type=zone]').length)""")
-            verifier(zones_par_cadre == [len(b["zones"]) for b in attendu["batiments"]], f"{chemin.name} : zones par cadre de bâtiment")
-            traits = page.evaluate("""() => [...document.querySelectorAll('#arbre ul > li')].map((li) => [
-                getComputedStyle(li, '::before').content !== 'none',
-                getComputedStyle(li, '::after').content !== 'none',
-                li.nextElementSibling !== null])""")
-            verifier(all(avant and apres == suivante for avant, apres, suivante in traits), f"{chemin.name} : traits de l'arborescence")
-
-            # Onglet Indicateurs : tableau du projet puis détail de chaque bâtiment
-            page.click("[data-onglet=indicateurs]")
-            nb_bat = len(attendu["batiments"])
-            verifier(page.locator(".synthese tbody tr").count() == nb_bat, f"{chemin.name} : lignes du tableau de synthèse")
-            # Écarts du projet : une cellule par exigence, niveaux de la Synthèse, risques classés
-            niveaux_projet = page.evaluate("""bs => bs.flatMap(b => CalculsGraphiques.ecartsSeuils(b.indicateurs).map(CalculsGraphiques.niveauMarge))""", modele["batiments"])
-            verifier(page.eval_on_selector_all(".cellule-ecart", "l => l.map(x => x.dataset.niveau)") == niveaux_projet,
-                     f"{chemin.name} : niveaux du tableau des écarts")
-            a_risque = [n for n in niveaux_projet if n in ("alerte", "forte", "depasse")]
-            verifier(page.locator(".risque").count() == len(a_risque), f"{chemin.name} : nombre de risques")
-            rangs = {"depasse": 0, "forte": 1, "alerte": 2}
-            lus = [rangs[n] for n in page.eval_on_selector_all(".risque", "l => l.map(x => x.dataset.niveau)")]
-            verifier(lus == sorted(lus), f"{chemin.name} : risques non classés {lus}")
-            depasse_projet = "depasse" in niveaux_projet
-            verifier(page.locator(".verdict-depasse").count() == (1 if depasse_projet else 0), f"{chemin.name} : bandeau du projet")
-            if not depasse_projet:
-                verifier(page.locator(".verdict-forte").count() == (1 if "forte" in niveaux_projet else 0), f"{chemin.name} : bandeau en avertissement")
-
-            # Jalons RE2020 puis calcul des seuils : une entrée par zone, avant les écarts, formule recalculée ici
-            zones = [z for b in modele["batiments"] for z in b["zones"]]
-            verifier(page.locator(".calcul-zone").count() == len(zones), f"{chemin.name} : calcul des seuils par zone")
-            titres = page.eval_on_selector_all(".titre-bloc", "l => l.map(x => x.textContent)")
-            verifier(titres[:3] == ["Jalons RE2020", "Calcul des seuils", "Écarts aux seuils"], f"{chemin.name} : ordre des blocs {titres}")
-            for z in zones:
-                eq = page.evaluate("z => CalculSeuils.equations(z)", z)
-                ci = z["coefficients"]["ic_construction"]
-                ce = z["coefficients"]["ic_energie"]
-                produit = sum(ci.get(k) or 0 for k in ("micombles", "misurf", "misurf_moy", "misurf_tot"))
-                ajout = sum(ci.get(k) or 0 for k in ("migeo", "miinfra", "mivrd", "mipv", "mided"))
-                attendu_ic = ci["ic_construction_maxmoyen"] * (1 + produit) + ajout
-                attendu_en = ce["ic_energie_maxmoyen"] * (1 + sum(ce.get(k) or 0 for k in ("mcgeo", "mccombles", "mcsurf_moy", "mcsurf_tot", "mccat")))
-                verifier(abs(eq[0]["calcule"] - attendu_ic) < 1e-6, f"{chemin.name} : calcul Ic construction {z['nom']}")
-                verifier(abs(eq[1]["calcule"] - attendu_en) < 1e-6, f"{chemin.name} : calcul Ic énergie {z['nom']}")
-                # Écart au seuil du RSEE : moins de 0,5 % sur tous les RSEE de test
-                for e in eq[:2]:
-                    verifier(abs(e["ecart"]) < 0.005, f"{chemin.name} : {e['cle']} s'écarte du RSEE ({e['ecart']})")
-                # Bbio, Cep, Cep,nr : la valeur moyenne déduite retrouve le seuil à l'arrondi près
-                for e in eq[2:]:
-                    verifier(abs(e["calcule"] - e["seuil"]) <= 0.15, f"{chemin.name} : {e['cle']} {e['calcule']} / {e['seuil']}")
-            # Bâtiment à plusieurs zones : seuil = moyenne pondérée par la Sref
-            for b in modele["batiments"]:
-                if len(b["zones"]) > 1:
-                    s = sum(z["sref"] for z in b["zones"])
-                    moyenne = sum(z["sref"] * z["indicateurs"]["ic_energie_max"] for z in b["zones"]) / s
-                    verifier(abs(moyenne - b["indicateurs"]["ic_energie_max"]) < 0.01, f"{chemin.name} : seuil pondéré {b['nom']}")
-
-            # Lien vers l'outil : aucun nom, valeurs dans les bornes
-            liens = page.eval_on_selector_all(".lien-outil", "l => l.map(x => [x.href, x.target, x.rel])")
-            verifier(len(liens) == len(zones), f"{chemin.name} : un lien par zone")
-            for href, cible, rel in liens:
-                verifier(href.startswith("https://seuils-re2020.streamlit.app/?v="), f"{chemin.name} : adresse du lien {href}")
-                verifier(cible == "_blank" and "noopener" in rel, f"{chemin.name} : ouverture du lien")
-                decode = unquote(href)
-                for nom in [modele["projet"]["nom"]] + [b["nom"] for b in modele["batiments"]] + [modele["projet"].get("commune")]:
-                    verifier(not nom or nom not in decode, f"{chemin.name} : nom transmis par le lien")
-            for i, b in enumerate(modele["batiments"]):
-                page.locator(".noeud[data-type=batiment]").nth(i).click()
-                verifier(page.locator(".exigence").count() == 6, f"{chemin.name} bâtiment {b['index']} : 6 exigences attendues")
-                # Une famille de couleur par exigence ; carte de la famille carbone en orange
-                familles = page.eval_on_selector_all(".exigence", "l => l.map(x => x.dataset.famille)")
-                verifier(familles == ["carbone", "carbone", "bioclimatique", "energie", "energie", "confort"], f"{chemin.name} : familles {familles}")
-                fond_carte = page.evaluate("getComputedStyle(document.querySelector('.exigence')).backgroundColor")
-                verifier(fond_carte == "rgb(255, 154, 87)", f"{chemin.name} : fond de la carte carbone {fond_carte}")
-                # Contour : épais pour une exigence à risque, fin pour une marge confortable
-                bords = page.eval_on_selector_all(".exigence", "l => l.map(x => [x.dataset.niveau, getComputedStyle(x).borderTopWidth])")
-                verifier(all((w == "6px") == (n in ("alerte", "forte", "depasse")) for n, w in bords), f"{chemin.name} : contours {bords}")
-                # Heures d'inconfort : une ligne par groupe, valeurs du RSET
-                groupes_b = b["indicateurs"]["groupes_dh"]
-                lignes_h = page.eval_on_selector_all(".tableau-inconfort tbody tr", "l => l.map(r => [...r.querySelectorAll('td')].map(c => c.textContent))")
-                verifier(len(lignes_h) == len(groupes_b), f"{chemin.name} bâtiment {b['index']} : lignes d'heures d'inconfort")
-                for g, cellules in zip(groupes_b, lignes_h):
-                    for cle, texte_h in zip(("nb_h_inconf", "nb_h_inconf_1", "nb_h_inconf_2"), cellules[1:]):
-                        verifier(lire_nombre(texte_h) == g[cle], f"{chemin.name} : {cle} du groupe {g['index']} = {texte_h}")
-                # Consommation d'énergie finale : 7 postes = Cef, mobilier à part ; écart signalé seulement au-delà des arrondis
-                ind = b["indicateurs"]
-                postes = ind.get("cef_postes") or {}
-                if ind.get("cef") is not None:
-                    termes_cef = page.eval_on_selector_all(".ligne-cef >> nth=0 >> .terme-calcul",
-                        "l => l.map(t => [t.querySelector('.valeur-terme').textContent, t.className])")
-                    attendus_cef = [postes.get(c) for c in ("ch", "fr", "ecs", "ecl", "auxvent", "auxdist", "deplacement")] + [ind["cef"]]
-                    lus_cef = [None if v == "–" else lire_nombre(v) for v, _ in termes_cef[:8]]
-                    verifier(lus_cef == [None if v is None else round(v, 1) for v in attendus_cef], f"{chemin.name} bâtiment {b['index']} : Cef {lus_cef}")
-                    if postes.get("mobilier") is not None:
-                        verifier(len(termes_cef) == 9 and "terme-information" in termes_cef[8][1], f"{chemin.name} bâtiment {b['index']} : mobilier pour information")
-                    somme_cef = sum(v or 0 for v in attendus_cef[:7])
-                    verifier((page.locator(".ligne-cef >> nth=0 >> .ecart-calcul").count() == 1) == (abs(somme_cef - ind["cef"]) > 0.4),
-                             f"{chemin.name} bâtiment {b['index']} : écart du Cef ({somme_cef:.2f} / {ind['cef']})")
-                # Composition : les sommes du schéma tombent juste
-                verifier(page.locator(".bloc-ic").count() == 4, f"{chemin.name} bâtiment {b['index']} : blocs de la composition")
-                verifier(page.locator(".plus-bloc").count() == 2, f"{chemin.name} bâtiment {b['index']} : signes + de la composition")
-                for total, termes in (("ic_construction", ("ic_composant", "ic_chantier")),
-                                      ("ic_batiment", ("ic_construction", "ic_eau", "ic_energie")),
-                                      ("ic_projet", ("ic_batiment", "ic_parcelle"))):
-                    somme = sum(ind[t] for t in termes)
-                    verifier(abs(somme - ind[total]) <= max(0.5, abs(ind[total]) * 0.002), f"{chemin.name} bâtiment {b['index']} : somme {total}")
-                    verifier(page.locator(f".total-ic[data-indicateur={total}]").count() >= 1,
-                             f"{chemin.name} bâtiment {b['index']} : boîte {total}")
-                verifier(page.locator(".composition + .note").count() == 0, f"{chemin.name} bâtiment {b['index']} : somme signalée fausse")
-                verifier(page.locator(".boite-ic.avec-seuil").count() == 2, f"{chemin.name} bâtiment {b['index']} : deux indicateurs Ic avec seuil")
-                attendu_depasse = "depasse" in statuts_attendus[b["index"]]
-                verifier(page.locator(".verdict-depasse").count() == (1 if attendu_depasse else 0),
-                         f"{chemin.name} bâtiment {b['index']} : bandeau de verdict incohérent")
-                if i == 0:
-                    page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_indicateurs.png")), full_page=True)
-
-            # Zone : mêmes blocs, libellé Ic zone
-            page.locator(".noeud[data-type=zone]").first.click()
-            verifier(page.locator(".exigence").count() == 6, f"{chemin.name} : 6 valeurs pour la zone")
-            verifier(page.locator(".total-ic[data-indicateur=ic_zone]").count() == 1, f"{chemin.name} : Ic zone dans la composition")
-
-            # Onglet Informations : une vue sans erreur pour chaque type de nœud
-            page.click("[data-onglet=informations]")
-            # Bâtiment : logements pour le logement, occupants pour le reste, ascenseurs du RSET
-            for i, b in enumerate(modele["batiments"]):
-                page.locator(".noeud[data-type=batiment]").nth(i).click()
-                infos = page.inner_text("#detail")
-                tout_logement = all(z["logement"] for z in b["zones"])
-                verifier(("Nombre de logements" in infos) == (b["nb_logement"] is not None), f"{chemin.name} bâtiment {b['index']} : ligne des logements")
-                verifier(("Occupants" in infos) != tout_logement, f"{chemin.name} bâtiment {b['index']} : ligne des occupants")
-                for libelle in ("Type de construction", "Construction neuve", "Nombre de niveaux en sous-sol", "Nombre de niveaux en surface"):
-                    verifier(libelle in infos, f"{chemin.name} bâtiment {b['index']} : {libelle} absent")
-                ascenseurs = page.evaluate("""() => {
-                    const dt = [...document.querySelectorAll('#detail dt')].find((d) => d.textContent === "Nombre d'ascenseurs");
-                    return dt ? dt.nextElementSibling.textContent : null; }""")
-                verifier(ascenseurs is not None and lire_nombre(ascenseurs) == b["nb_ascenseurs"], f"{chemin.name} bâtiment {b['index']} : ascenseurs {ascenseurs}")
-                # Zones de logement : traversante ou non, d'après le RSET
-                for z in b["zones"]:
-                    if z["logement"] and z["traversant"] is not None:
-                        verifier("Traversante" in infos, f"{chemin.name} zone {z['index']} : colonne Traversante absente")
-            # Projet : dates au format long, département avec son nom
-            page.locator(".noeud[data-type=projet]").first.click()
-            infos = page.inner_text("#detail")
-            verifier(not re.search(r"\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}", infos), f"{chemin.name} : date au format court")
-            code_dep = modele["informations"]["localisation"]["departement"]
-            if code_dep:
-                cle_dep = code_dep.zfill(2) if code_dep.isdigit() else code_dep
-                verifier(f"{cle_dep} – {departements[cle_dep]}" in infos, f"{chemin.name} : département {code_dep}")
-            # Localisation : note sur la zone sismique ; note d'altitude seulement si Datas_Comp contredit le RSET
-            loc = attendu["informations"]["localisation"]
-            if loc["zone_sismique"]:
-                verifier("souvent laissée à sa valeur par défaut" in infos, f"{chemin.name} : note zone sismique absente")
-            ecart_alt = loc["altitude_datas_comp"] is not None and loc["altitude"] != loc["altitude_datas_comp"]
-            verifier(("probablement mal saisie" in infos) == ecart_alt, f"{chemin.name} : note d'altitude (écart {ecart_alt})")
-            # Composants : identifiants INIES en lien vers base-inies.fr, nouvel onglet
-            page.click("[data-onglet=composants]")
-            liens_inies = page.eval_on_selector_all("a[href*='base-inies.fr']", "l => l.map(a => [a.href, a.target, a.rel])")
-            verifier(len(liens_inies) > 0, f"{chemin.name} : aucun lien INIES")
-            verifier(all(re.fullmatch(r"https://www\.base-inies\.fr/consultation/infos-produit/\d+", h) and t == "_blank" and "noopener" in r
-                         for h, t, r in liens_inies), f"{chemin.name} : liens INIES mal formés")
-            page.click("[data-onglet=informations]")
-            for type_noeud in ("projet", "batiment", "zone", "parcelle"):
-                noeuds = page.locator(f".noeud[data-type={type_noeud}]")
-                if noeuds.count():
-                    noeuds.first.click()
-                    verifier(page.locator("#detail .infos").count() > 0, f"{chemin.name} : Informations vide ({type_noeud})")
-                    for rel in page.eval_on_selector_all("a[href*='openstreetmap']", "l => l.map(a => a.rel)"):
-                        verifier("noreferrer" in rel, f"{chemin.name} : lien OpenStreetMap sans noreferrer")
-                        verifier("OpenStreetMap" in page.inner_text("#detail"), f"{chemin.name} : note OpenStreetMap absente")
-            page.locator(".noeud[data-type=projet]").click()
-            libelle_phase = {"1": "Programmation", "2": "Conception", "3": "Réalisation", "4": "Exploitation"}.get(modele["projet"]["phase"])
-            attendu_phase = f"{libelle_phase} code {modele['projet']['phase']}" if libelle_phase else f"code {modele['projet']['phase']}"
-            verifier(attendu_phase in page.inner_text("#detail").replace("\n", " "), f"{chemin.name} : phase du projet, attendu {attendu_phase}")
-            page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_informations.png")), full_page=True)
-
-            # Onglet Composants : nombre de lignes affichées et tableau des lots
-            page.click("[data-onglet=composants]")
-            for i, b in enumerate(modele["batiments"]):
-                page.locator(".noeud[data-type=batiment]").nth(i).click()
-                verifier(page.locator(".tableau-composants tbody tr").count() == b["_nb_regroupees"],
-                         f"{chemin.name} bâtiment {b['index']} : lignes affichées ≠ lignes regroupées")
-                nb_lots = len(b["impacts_lots"]) + sum(len(l["sous_lots"]) for l in b["impacts_lots"].values())
-                verifier(page.locator(".tableau-lots tbody tr").count() == nb_lots,
-                         f"{chemin.name} bâtiment {b['index']} : lignes du tableau des lots")
-                # Lots à 0 dans le RSEE : Ic = somme des phases de la référence Python
-                lots_nuls = not any(l["ic"] for l in b["impacts_lots"].values())
-                verifier(("somme des phases" in page.inner_text("#detail")) == lots_nuls, f"{chemin.name} : note sur la somme des phases")
-                if lots_nuls:
-                    nb_lots_nuls += 1
-                    phases_ref = graphiques_reference(chemin)[b["index"]]["lots"]
-                    lignes_lots = lire_ic_lots(page)
-                    for ref_lot, ic_lu, ded_lu, udd_lu, stock_lu in lignes_lots:
-                        verifier(abs(lire_nombre(ic_lu) - phases_ref[ref_lot]) <= 0.051, f"{chemin.name} lot {ref_lot} : Ic ≠ somme des phases")
-                        verifier(abs(lire_nombre(ded_lu) - b["impacts_lots"][ref_lot]["ic_ded"]) <= 0.051, f"{chemin.name} lot {ref_lot} : Ic DED")
-                        verifier(udd_lu == "–" and stock_lu == "–", f"{chemin.name} lot {ref_lot} : UDD ou StockC affiché")
-                    ic_lus = [lire_nombre(l[1]) for l in lignes_lots]
-                    verifier(ic_lus == sorted(ic_lus, reverse=True), f"{chemin.name} : lots non triés par impact")
-                if i == 0:
-                    # L'arborescence reste dans sa colonne, même avec un nom long
-                    bord_arbre, bord_detail = page.evaluate("""() => [
-                        Math.max(...[...document.querySelectorAll('.noeud')].map(n => n.getBoundingClientRect().right)),
-                        document.querySelector('#detail').getBoundingClientRect().left]""")
-                    verifier(bord_arbre <= bord_detail, f"{chemin.name} : l'arborescence déborde sur le détail")
-                    page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_composants.png")), full_page=True)
-            z = modele["batiments"][0]["zones"][0]
-            page.locator(".noeud[data-type=zone]").first.click()
-            verifier(page.locator(".tableau-composants tbody tr").count() == len(z["lignes"]), f"{chemin.name} : lignes de la zone")
-            # Filtre « Énergie » appliqué depuis l'interface
-            page.select_option(".filtre select >> nth=0", "energie")
-            verifier(page.locator(".tableau-composants tbody tr").count() == sum(1 for l in z["lignes"] if l["contributeur"] == "energie"),
-                     f"{chemin.name} : filtre Énergie dans l'interface")
-            page.select_option(".filtre select >> nth=0", "")
-
-            # Graphiques : calculs JS = référence Python, puis tracé de chaque vue
-            attendu_g = graphiques_reference(chemin)
-            for b in modele["batiments"]:
-                ref_g = attendu_g[b["index"]]
-                calc = page.evaluate("""b => {
-                    const lots = CalculsGraphiques.lots(b.impacts_lots, b.indicateurs.ic_composant);
-                    const lignes = b.zones.flatMap(z => z.lignes).filter(l => l.contributeur === 'composant');
-                    const natures = {};
-                    for (const l of lignes) {
-                        const n = CalculsGraphiques.natureFiche(l);
-                        natures[n] = (natures[n] || 0) + 1;
-                    }
-                    return {
-                        contributeurs: CalculsGraphiques.contributeurs(b.indicateurs),
-                        lots,
-                        ecarts: CalculsGraphiques.ecartsSeuils(b.indicateurs),
-                        stock: CalculsGraphiques.stockC(b.indicateurs),
-                        natures,
-                        top: CalculsGraphiques.topSousLots(b.impacts_lots, 1000),
-                    };
-                }""", b)
-                nom_b = f"{chemin.name} bâtiment {b['index']}"
-                verifier(calc["contributeurs"]["valeurs"] == ref_g["valeurs"], f"{nom_b} : contributeurs")
-                for r, v in ref_g["lots"].items():
-                    verifier(abs(calc["lots"]["valeurs"][r] - v) < 1e-6, f"{nom_b} : lot {r}")
-                parts_macro = [m["part"] for m in calc["lots"]["macro_lots"]]
-                for part, cle in zip(parts_macro, ("gros", "second", "techniques")):
-                    verifier(abs(part - ref_g["macro"][cle]) < 1e-9, f"{nom_b} : macro-lot {cle}")
-                verifier(abs(sum(parts_macro) - 1) < 1e-9, f"{nom_b} : macro-lots ≠ 100 %")
-                verifier(calc["contributeurs"]["seuil_construction"] == ref_g["seuil_construction"], f"{nom_b} : seuil Ic construction")
-                verifier(calc["natures"] == ref_g["natures_lignes"], f"{nom_b} : natures {calc['natures']} ≠ {ref_g['natures_lignes']}")
-                verifier(calc["stock"] == ref_g["stock_c"], f"{nom_b} : StockC")
-                # Écart : même signe que le verdict de l'onglet Indicateurs
-                for e in calc["ecarts"]:
-                    if e["ecart"] is not None:
-                        verifier((e["ecart"] > 0) == (e["statut"] == "depasse"), f"{nom_b} : écart {e['cle']} incohérent avec le verdict")
-                # Sous-lots + reste non détaillé = somme des lots, aux restes ignorés près (moins de 0,5 par lot)
-                somme_top = sum(l["valeur"] for l in calc["top"]["lignes"])
-                verifier(somme_top >= calc["lots"]["somme"] - 13 * 0.5, f"{nom_b} : sous-lots + restes < somme des lots")
-
-            page.click("[data-onglet=graphiques]")
-            page.locator(".noeud[data-type=projet]").click()
-            attendre(page, "typeof Plotly !== 'undefined' && document.querySelector('.carte-graphique')")
-            nb_proj = 7 if len(modele["batiments"]) > 1 else 8  # un seul bâtiment : mêmes graphiques que sa vue
-            verifier(page.locator(".carte-graphique").count() == nb_proj, f"{chemin.name} : graphiques du projet")
-            attendre(page, "document.querySelectorAll('.graphique.avec-trace .main-svg').length > 0")
-            page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_graphiques_projet.png")), full_page=True)
-            for i, b in enumerate(modele["batiments"]):
-                page.locator(".noeud[data-type=batiment]").nth(i).click()
-                verifier(page.locator(".carte-graphique").count() == 8, f"{chemin.name} bâtiment {b['index']} : 8 graphiques attendus")
-                verifier(page.locator(".graphique.avec-trace").count() >= 6, f"{chemin.name} bâtiment {b['index']} : graphiques tracés")
-                ordre = page.eval_on_selector_all(".carte-graphique", "c => c.map(x => x.dataset.graphique)")
-                verifier(ordre == ["contributeurs", "lots", "ecarts", "sous_lots", "types", "natures", "stock", "enveloppe"],
-                         f"{chemin.name} bâtiment {b['index']} : ordre des graphiques {ordre}")
-                cadre = page.text_content("[data-graphique=contributeurs] .legende-cadre")
-                verifier(all(t in cadre for t in ("composants + chantier", "Composants", "Chantier", "Seuil Ic construction")),
-                         f"{chemin.name} bâtiment {b['index']} : cadre de la légende incomplet ({cadre})")
-                hors_cadre = page.text_content("[data-graphique=contributeurs] .legende-contributeurs").replace(cadre, "")
-                verifier("Énergie" in hors_cadre and "Eau" in hors_cadre, f"{chemin.name} bâtiment {b['index']} : énergie et eau hors du cadre")
-                nb_traits = page.evaluate("""() => document.querySelector('[data-graphique=contributeurs] .graphique').layout.shapes
-                    .filter(s => s.line && s.line.color === REGLAGES_GRAPHIQUES.couleur_seuil).length""")
-                verifier(nb_traits == 1,
-                         f"{chemin.name} bâtiment {b['index']} : trait du seuil Ic construction absent")
-                verifier(page.locator(".carte-macro").count() == 3, f"{chemin.name} bâtiment {b['index']} : cartes des macro-lots")
-                # Enveloppe : tableau ouvert, une ligne par indicateur et les baies par orientation ;
-                # une réglette par indicateur classé (bâtiment de logement seulement)
-                if b.get("enveloppe"):
-                    nb_lignes = page.evaluate("CLASSEMENT_ENVELOPPE.length") + 1
-                    verifier(page.locator("[data-graphique=enveloppe] tbody tr").count() == nb_lignes,
-                             f"{chemin.name} bâtiment {b['index']} : lignes du tableau d'enveloppe")
-                    verifier(page.evaluate("document.querySelector('[data-graphique=enveloppe] details').open"),
-                             f"{chemin.name} bâtiment {b['index']} : tableau d'enveloppe fermé")
-                    logement = bool(b["zones"]) and all(z["logement"] for z in b["zones"])
-                    attendues = page.evaluate("""([b, logement]) => logement ? CLASSEMENT_ENVELOPPE.filter(l =>
-                        EnveloppeRSET.classer(b.enveloppe.valeurs[l.cle] ?? null, l)).length : 0""", [b, logement])
-                    tracees = page.evaluate("""() => { const g = document.querySelector('[data-graphique=enveloppe] .graphique');
-                        return g.data && g.data.length ? g.data[0].y.length : 0; }""")
-                    verifier(tracees == attendues, f"{chemin.name} bâtiment {b['index']} : réglettes d'enveloppe {tracees} ≠ {attendues}")
-                if i == 0:
-                    page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_graphiques.png")), full_page=True)
-            # Top N réglable
-            page.locator(".noeud[data-type=batiment]").first.click()
-            champ_n = page.locator("[data-graphique=sous_lots] input")
-            champ_n.fill("3")
-            champ_n.dispatch_event("change")
-            verifier(page.locator("[data-graphique=sous_lots] tbody tr").count() == 3, f"{chemin.name} : top N")
-            champ_n.fill("10")
-            champ_n.dispatch_event("change")
-            page.locator(".noeud[data-type=zone]").first.click()
-            verifier(page.locator(".carte-graphique").count() == 8, f"{chemin.name} : graphiques de la zone")
-            page.locator(".noeud[data-type=parcelle]").first.click()
-            verifier(page.locator(".carte-graphique").count() == 0, f"{chemin.name} : pas de graphique pour la parcelle")
-            page.click("[data-onglet=synthese]")
-
-            # Synthèse : écart aux seuils en tête, 6 lignes par bâtiment, niveaux = calcul JS
-            page.locator(".noeud[data-type=projet]").click()
-            verifier(page.locator("#detail > .carte").first.get_attribute("class").find("carte-ecarts") >= 0,
-                     f"{chemin.name} : écart aux seuils absent de la tête de la Synthèse")
-            verifier(page.locator(".ligne-ecart").count() == 6 * len(modele["batiments"]), f"{chemin.name} : lignes d'écart du projet")
-            niveaux_attendus = page.evaluate("""bs => bs.flatMap(b => CalculsGraphiques.ecartsSeuils(b.indicateurs).map(CalculsGraphiques.niveauMarge))""", modele["batiments"])
-            niveaux_lus = page.eval_on_selector_all(".ligne-ecart", "l => l.map(x => x.dataset.niveau)")
-            verifier(niveaux_lus == niveaux_attendus, f"{chemin.name} : niveaux d'avertissement affichés")
-            page.locator(".noeud[data-type=zone]").first.click()
-            verifier(page.locator(".ligne-ecart").count() == 6, f"{chemin.name} : lignes d'écart de la zone")
-            page.locator(".noeud[data-type=parcelle]").first.click()
-            verifier(page.locator(".ligne-ecart").count() == 0, f"{chemin.name} : pas d'écart pour la parcelle")
-            page.locator(".noeud[data-type=projet]").click()
-            page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_synthese.png")), full_page=True)
-
-        print("3 bis. Avertissements : seuils de marge")
+        print("2 quinquies. Avertissements : seuils de marge")
         cas_marge = [(-12, "conforme", "conforme"), (-10, "conforme", "conforme"), (-9.9, "conforme", "alerte"),
                      (-5, "conforme", "alerte"), (-4.9, "conforme", "forte"), (0, "conforme", "forte"),
                      (3, "depasse", "depasse"), (None, "absent", "absent")]
@@ -711,189 +309,655 @@ def main():
             lu = page.evaluate("e => CalculsGraphiques.niveauMarge(e)", {"ecart": ecart, "statut": statut})
             verifier(lu == attendu_n, f"niveauMarge({ecart}) = {lu}, attendu {attendu_n}")
 
-        print("3 ter. Ic énergie absent : champ de saisie")
-        with tempfile.TemporaryDirectory() as tmp:
-            arbre = ET.parse(rsee[0])
-            perf = arbre.getroot().find("RSEnv/sortie_projet/batiment/indicateur_perf_env")
-            perf.remove(perf.find("ic_energie"))
-            fichier = Path(tmp) / "sans_energie.xml"
-            arbre.write(fichier, encoding="utf-8", xml_declaration=True)
-            ouvrir_rsee(page, fichier)
-            page.click("[data-onglet=graphiques]")
-            page.locator(".noeud[data-type=batiment]").first.click()
-            # Logo du HUB (fichier local) sur chaque graphique ; titres et données aux couleurs du HUB
-            nb_cartes = page.locator(".carte-graphique").count()
-            verifier(nb_cartes > 0 and page.locator(".carte-graphique > img.logo-hub").count() == nb_cartes, "logo du HUB absent d'un graphique")
-            attendre(page, "[...document.querySelectorAll('.logo-hub')].every(i => i.complete)")
-            verifier(page.evaluate("[...document.querySelectorAll('.logo-hub')].every(i => i.naturalWidth > 0 && i.clientHeight === 86 && getComputedStyle(i).zIndex === '5')"), "logo du HUB non chargé ou mauvaise taille")
-            couleurs = page.evaluate("""() => {
-                const style = (s) => getComputedStyle(document.querySelector(s));
-                return [style('.carte-graphique > h3').color, style('.donnees-graphique summary').color,
-                        style('.donnees-graphique thead th').backgroundColor, style('.donnees-graphique thead th').color];
-            }""")
-            verifier(couleurs == ["rgb(0, 0, 0)", "rgb(0, 0, 0)", "rgb(255, 192, 0)", "rgb(0, 0, 0)"], f"couleurs du HUB : {couleurs}")
-            # Seul le logo du HUB (0.9.9) est un lien dans l'en-tête ; titre et logo de l'appli ne le sont pas
-            verifier(page.locator(".entete a:not(.logo-hub-entete)").count() == 0, "logo ou titre cliquable dans l'en-tête")
-            lien_hub = page.locator(".pied a", has_text="HUB Bas Carbone")
-            verifier(lien_hub.get_attribute("href") == "https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/", "lien du HUB dans le pied de page")
-            champ = page.locator("[data-graphique=contributeurs] .parametre-graphique input")
-            verifier(champ.count() == 1, "pas de champ de saisie quand l'Ic énergie manque")
-            champ.fill("123")
-            champ.dispatch_event("change")
-            texte_carte = page.inner_text("[data-graphique=contributeurs]")
-            verifier("saisi à la main" in texte_carte, "mention de la valeur saisie absente")
-            verifier("123" in page.text_content("[data-graphique=contributeurs] table"), "valeur saisie absente du tableau")
-            page.click("[data-onglet=synthese]")
-
-        print("3 quater. Lots à 0 : somme des phases, ou non renseigné sans phases")
+        print("2 sexies. Lots à 0 : somme des phases")
         for lot, attendu_i in [({"ic": 5, "phases": {"B": 1}}, 5), ({"ic": 0, "phases": {"B": 1}}, 1), ({"ic": 0, "phases": {}}, 0), (None, None)]:
             verifier(page.evaluate("l => CalculsGraphiques.impactLot(l)", lot) == attendu_i, f"impactLot({lot})")
-        verifier(nb_lots_nuls > 0, "aucun RSEE de test avec tous les lots à 0")
+
+        print("2 septies. Lien vers l'outil Seuils : nom du département")
+        for code, attendu_dep in (("1", "Ain"), ("01", "Ain"), ("75", "Paris"), ("2A", "Corse-du-Sud"),
+                                  ("2B", "Corse Haute-Corse"), ("971", None), (None, None)):
+            lu_dep = page.evaluate("c => CalculSeuils.parametresLien({}, null, { localisation: { departement: c } }).dep ?? null", code)
+            verifier(lu_dep == attendu_dep, f"lien Seuils, département {code!r} : {lu_dep}, attendu {attendu_dep}")
+
+        print("2 octies. RSEE synthétique : structure inattendue, ouvertures rapprochées")
+        msg = page.evaluate("REGLAGES.messages")
         with tempfile.TemporaryDirectory() as tmp:
-            arbre = ET.parse(rsee[0])
-            for lot in arbre.getroot().findall("RSEnv/sortie_projet/batiment/contributeur/composant/lot"):
-                for el in [lot, *lot.findall("sous_lot")]:
-                    el.find("ic").text = "0"
-                    el.remove(el.find("indicateur_co2_dynamique"))
-            fichier = Path(tmp) / "sans_phases.xml"
-            arbre.write(fichier, encoding="utf-8", xml_declaration=True)
-            ouvrir_rsee(page, fichier)
-            page.click("[data-onglet=composants]")
-            page.locator(".noeud[data-type=batiment]").first.click()
-            verifier("n'est pas renseigné" in page.inner_text("#detail"), "sans phases : mention « non renseigné » absente")
-            verifier(all(l[1] == "–" and l[2] == "–" for l in lire_ic_lots(page)), "sans phases : une valeur est affichée")
-            page.click("[data-onglet=synthese]")
+            tmp = Path(tmp)
+            for nom in ("mini.xml", "plante.xml", "lent.xml", "rapide.xml"):
+                (tmp / nom).write_text(mini_rsee(nom), encoding="utf-8")
+            # Sous-lot sans attribut ref : lu, et signalé par le contrôle de cohérence
+            page.set_input_files("#selecteur", str(tmp / "mini.xml"))
+            page.wait_for_selector(".noeud[data-type=batiment]")
+            alertes = page.evaluate("Etat.modele.alertes")
+            verifier(any("sous-lot sans référence" in a for a in alertes), f"sous-lot sans référence non signalé : {alertes}")
+            # Erreur pendant la lecture : message, et l'ancien fichier ne reste pas affiché
+            page.evaluate("() => { window.analyserOrigine = LectureRSEE.analyser; LectureRSEE.analyser = () => { throw new Error('test'); }; }")
+            page.set_input_files("#selecteur", str(tmp / "plante.xml"))
+            page.wait_for_timeout(300)
+            verifier(page.is_visible("#message") and page.inner_text("#message") == msg["lecture"], "erreur de lecture : message absent ou inattendu")
+            verifier(page.locator(".noeud").count() == 0, "erreur de lecture : ancienne arborescence encore affichée")
+            verifier("Lecture locale" in page.inner_text("#info-fichier"), "erreur de lecture : ancien fichier encore annoncé")
+            page.evaluate("() => { LectureRSEE.analyser = window.analyserOrigine; }")
+            # Un fichier lent à lire, ouvert juste avant un autre, ne le remplace pas
+            page.evaluate("""() => { File.prototype.arrayBuffer = function () {
+                const lecture = Blob.prototype.arrayBuffer.call(this);
+                return this.name === 'lent.xml' ? lecture.then((o) => new Promise((r) => setTimeout(() => r(o), 400))) : lecture;
+            }; }""")
+            page.set_input_files("#selecteur", str(tmp / "lent.xml"))
+            page.set_input_files("#selecteur", str(tmp / "rapide.xml"))
+            page.wait_for_timeout(800)
+            verifier(page.evaluate("Etat.modele && Etat.modele.fichier") == "rapide.xml", "ouvertures rapprochées : le fichier lent a remplacé le dernier ouvert")
+            verifier(page.inner_text("#texte-depot") == "rapide.xml", "ouvertures rapprochées : nom affiché")
+            page.evaluate("() => { delete File.prototype.arrayBuffer; }")
 
-        print("3 quater bis. Estimation des seuils des jalons : précision annoncée")
-        precision = page.evaluate("REGLAGES_SEUILS.precision_estimation")
-        ecarts_estimation = []
-        for chemin in rsee:
-            if b"<ic_construction_max_2025>" not in chemin.read_bytes():
-                continue
-            ouvrir_rsee(page, chemin)
-            ecarts_estimation += page.evaluate("""() => Etat.modele.batiments.flatMap(b => b.zones).flatMap(z => {
-                const e = CalculSeuils.estimerJalonsZone(z);
-                return e ? INDICATEURS.jalons.map(a => (e.seuils[a] / z.indicateurs["ic_construction_max_" + a] - 1) * 100) : [];
-            })""")
-        verifier(bool(ecarts_estimation), "aucune zone de test pour mesurer la précision de l'estimation")
-        if ecarts_estimation:
-            print(f"   écarts de l'estimation : {min(ecarts_estimation):+.1f} % à {max(ecarts_estimation):+.1f} % sur {len(ecarts_estimation)} seuils")
-            verifier(precision["ecart_min"] <= min(ecarts_estimation) and max(ecarts_estimation) <= precision["ecart_max"],
-                     f"précision annoncée ({precision['ecart_min']} à {precision['ecart_max']} %) dépassée : "
-                     f"{min(ecarts_estimation):+.1f} à {max(ecarts_estimation):+.1f} %")
+        if rsee:
+            print("3. RSEE")
+            for chemin in rsee:
+                print(" -", chemin.name)
+                attendu = reference(chemin, nomenclature)
+                octets = base64.b64encode(chemin.read_bytes()).decode("ascii")
+                modele = page.evaluate("""([b64, nom]) => {
+                    const bin = atob(b64), o = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) o[i] = bin.charCodeAt(i);
+                    const r = LectureRSEE.analyser(LectureRSEE.decoder(o.buffer), nom);
+                    return r.erreur ? { erreur: r.erreur } : r.modele;
+                }""", [octets, chemin.name])
+                verifier("erreur" not in modele, f"{chemin.name} refusé : {modele.get('erreur')}")
+                if "erreur" in modele:
+                    continue
+                refs = attendu.pop("refs_inconnues")
+                statuts_attendus = attendu.pop("statuts")
+                niveaux_attendus = attendu.pop("niveaux_jalons")
+                lignes_attendues = attendu.pop("lignes")
+                lignes_parcelles = attendu.pop("lignes_parcelles")
+                comparer(modele, attendu, chemin.name)
+                alerte_refs = [a for a in modele["alertes"] if "hors nomenclature" in a]
+                verifier(bool(refs) == bool(alerte_refs), f"{chemin.name} : alerte nomenclature incohérente")
 
-        print("   affichage de l'estimation")
-        estimables = [c for c in rsee if b"<ic_construction_max_2025>" not in c.read_bytes()]
-        if estimables:
-            ouvrir_rsee(page, estimables[0])
-            page.click("[data-onglet=indicateurs]")
-            page.locator(".noeud[data-type=batiment]").first.click()
-            ind0 = page.evaluate("Etat.modele.batiments[0].indicateurs")
-            if page.evaluate("ind => EvaluationIndicateurs.niveauJalons(ind).estime", ind0):
-                texte_e = page.inner_text("#detail")
-                verifier("Seuils des jalons estimés : le RSEE ne les donne pas" in texte_e and "Mi DED" in texte_e and "(estimation)" in texte_e,
-                         f"{estimables[0].name} : estimation non signalée")
-                jalon_rsee = ind0["ic_construction_max_estime"]["jalon_rsee"]
-                for k in range(page.locator(".marche").count()):
-                    m = page.locator(".marche").nth(k)
-                    est_rsee = m.locator(".marche-jalon").inner_text().startswith(f"RE{jalon_rsee}")
-                    verifier(("≈" in m.inner_text()) != est_rsee, f"{estimables[0].name} : marche {k} mal marquée (estimée ou RSEE)")
-            page.click("[data-onglet=synthese]")
+                # Indicateurs d'enveloppe (entrées du RSET) : JS (js/enveloppe.js) = référence Python
+                env = enveloppe_reference(chemin)
+                for b in modele["batiments"]:
+                    comparer_enveloppe(b.get("enveloppe"), env["batiments"].get(b["index"], {}), f"{chemin.name} bâtiment {b['index']}")
+                    for z in b["zones"]:
+                        comparer_enveloppe(z.get("enveloppe"), env["zones"].get(z["index"], {}), f"{chemin.name} zone {z['index']}")
 
-        print("3 quater ter. Jalon du PC après 2024 : seuils Ic du jalon")
-        avec_jalons = [c for c in rsee if b"<ic_construction_max_2025>" in c.read_bytes()]
-        sans_jalons = [c for c in rsee if b"<ic_construction_max_2025>" not in c.read_bytes()]
-        verifier(bool(avec_jalons) and bool(sans_jalons), "RSEE de test avec et sans seuils par jalon")
-        with tempfile.TemporaryDirectory() as tmp:
-            cas_jalons = [(avec_jalons[0], "2026-03-15", 2025), (avec_jalons[0], "2032-09-01", 2031), (sans_jalons[0], "2029-06-01", 2028)]
-            for source, date_pc, jalon in cas_jalons if avec_jalons and sans_jalons else []:
-                arbre = ET.parse(source)
-                op = arbre.getroot().find("Datas_Comp/donnees_generales/operation")
-                (op.find("date_depot_PC") if op.find("date_depot_PC") is not None else ET.SubElement(op, "date_depot_PC")).text = date_pc
-                fichier = Path(tmp) / f"pc_{jalon}_{source.name}"
-                print(" -", fichier.name)
+                # Verdicts des 6 exigences par bâtiment : JS (js/indicateurs.js) = référence Python
+                for b in modele["batiments"]:
+                    statuts_js = page.evaluate(
+                        "ind => EvaluationIndicateurs.evaluerTout(ind).map(e => e.statut)", b["indicateurs"])
+                    verifier(statuts_js == statuts_attendus[b["index"]],
+                             f"{chemin.name} bâtiment {b['index']} : statuts JS={statuts_js} référence={statuts_attendus[b['index']]}")
+
+                # Jalons RE2020 atteints par bâtiment : JS = référence Python
+                for b in modele["batiments"]:
+                    n = page.evaluate("""ind => { const n = EvaluationIndicateurs.niveauJalons(ind);
+                        return { disponible: n.disponible, atteint: n.atteint, respecte: n.jalons.map(j => j.respecte), estime: n.estime }; }""", b["indicateurs"])
+                    attendu_n = dict(niveaux_attendus[b["index"]])
+                    seuils_ref = attendu_n.pop("seuils_estimes")
+                    verifier(n == attendu_n, f"{chemin.name} bâtiment {b['index']} : jalons JS={n} référence={attendu_n}")
+                    # Seuils estimés (RSEE sans seuils de jalons) : JS (js/seuils.js) = référence Python
+                    seuils_js = (b["indicateurs"].get("ic_construction_max_estime") or {}).get("seuils")
+                    if seuils_ref is None or seuils_js is None:
+                        verifier(seuils_ref is None and seuils_js is None,
+                                 f"{chemin.name} bâtiment {b['index']} : estimation JS={seuils_js} référence={seuils_ref}")
+                    else:
+                        for a, v in seuils_ref.items():
+                            lu = seuils_js.get(str(a))
+                            verifier((v is None and lu is None) or (v is not None and lu is not None and abs(lu - v) <= 1e-6 * max(1, abs(v))),
+                                     f"{chemin.name} bâtiment {b['index']} : seuil estimé {a} JS={lu} référence={v}")
+
+                # Lignes de composants et services : JS (parcours descendant) = référence (ancêtres)
+                def cle_ligne(l):
+                    q = l["quantite"]
+                    return (l["contributeur"] or "", l["lot"] or "", l["sous_lot"] or "", l["sous_contributeur"] or "",
+                            l["id_fiche"] or "", l["type_donnees"] or "", l["unite_uf"] or "",
+                            round(q, 9) if q is not None else None)
+                tri = lambda t: tuple("" if x is None else str(x) for x in t)
+                for b in modele["batiments"]:
+                    for z in b["zones"]:
+                        js = sorted((cle_ligne(l) for l in z["lignes"]), key=tri)
+                        verifier(js == lignes_attendues[z["index"]], f"{chemin.name} zone {z['index']} : lignes JS ≠ référence")
+                        verifier(sum(1 for l in z["lignes"] if l["contributeur"] == "composant") == z["nb_composants"],
+                                 f"{chemin.name} zone {z['index']} : composants lus ≠ nombre de <donnees_composant>")
+                for i, pa in enumerate(modele["parcelles"]):
+                    js = sorted((cle_ligne(l) for l in pa["lignes"]), key=tri)
+                    verifier(js == lignes_parcelles[i], f"{chemin.name} parcelle {i + 1} : lignes JS ≠ référence")
+
+                # Regroupement par bâtiment : quantités totales conservées, jamais deux lignes d'une même zone
+                for b in modele["batiments"]:
+                    bilan = page.evaluate("""lignes => {
+                        const g = Composants.regrouper(lignes);
+                        return {
+                            n: g.length,
+                            meme_zone: g.filter(x => x.nb_lignes !== x.zones.size).length,
+                            total: g.reduce((s, x) => s + (x.quantite || 0), 0),
+                        };
+                    }""", [l for z in b["zones"] for l in z["lignes"]])
+                    total_ref = sum(t[7] or 0 for z in b["zones"] for t in lignes_attendues[z["index"]])
+                    verifier(abs(bilan["total"] - total_ref) <= 1e-6 * max(1, total_ref),
+                             f"{chemin.name} bâtiment {b['index']} : quantités regroupées {bilan['total']} ≠ {total_ref}")
+                    verifier(bilan["meme_zone"] == 0, f"{chemin.name} bâtiment {b['index']} : lignes d'une même zone fusionnées")
+                    max_zone = max(len(z["lignes"]) for z in b["zones"])
+                    verifier(max_zone <= bilan["n"] <= sum(len(z["lignes"]) for z in b["zones"]),
+                             f"{chemin.name} bâtiment {b['index']} : nombre de lignes regroupées incohérent")
+                    b["_nb_regroupees"] = bilan["n"]
+
+                # Filtres et tri : contrôles simples sur les lignes de la première zone
+                z0 = modele["batiments"][0]["zones"][0]["lignes"]
+                n_energie = page.evaluate("l => Composants.filtrer(l, {contributeur: 'energie'}).length", z0)
+                verifier(n_energie == sum(1 for l in z0 if l["contributeur"] == "energie"), f"{chemin.name} : filtre contributeur")
+                premiere = page.evaluate("l => Composants.trier(l, 'quantite', -1)[0].quantite", z0)
+                verifier(premiere == max(l["quantite"] for l in z0 if l["quantite"] is not None), f"{chemin.name} : tri par quantité")
+
+                # Affichage : import par le sélecteur de fichier, comme un utilisateur
+                page.set_input_files("#selecteur", str(chemin))
+                nb_attendu = 1 + len(attendu["batiments"]) + sum(len(b["zones"]) for b in attendu["batiments"]) + len(attendu["parcelles"])
+                attendre(page, f"document.querySelectorAll('.noeud').length === {nb_attendu}")
+                verifier(page.is_hidden("#message"), f"{chemin.name} : message d'erreur affiché")
+                page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + ".png")), full_page=True)
+
+                # Arborescence : un cadre par bâtiment, ses zones dedans, trait arrêté à la dernière zone
+                zones_par_cadre = page.evaluate("""() => [...document.querySelectorAll('#arbre > .groupe-batiment')]
+                    .map((g) => g.querySelectorAll('.noeud[data-type=zone]').length)""")
+                verifier(zones_par_cadre == [len(b["zones"]) for b in attendu["batiments"]], f"{chemin.name} : zones par cadre de bâtiment")
+                traits = page.evaluate("""() => [...document.querySelectorAll('#arbre ul > li')].map((li) => [
+                    getComputedStyle(li, '::before').content !== 'none',
+                    getComputedStyle(li, '::after').content !== 'none',
+                    li.nextElementSibling !== null])""")
+                verifier(all(avant and apres == suivante for avant, apres, suivante in traits), f"{chemin.name} : traits de l'arborescence")
+
+                # Onglet Indicateurs : tableau du projet puis détail de chaque bâtiment
+                page.click("[data-onglet=indicateurs]")
+                nb_bat = len(attendu["batiments"])
+                verifier(page.locator(".synthese tbody tr").count() == nb_bat, f"{chemin.name} : lignes du tableau de synthèse")
+                # Écarts du projet : une cellule par exigence, niveaux de la Synthèse, risques classés
+                niveaux_projet = page.evaluate("""bs => bs.flatMap(b => CalculsGraphiques.ecartsSeuils(b.indicateurs).map(CalculsGraphiques.niveauMarge))""", modele["batiments"])
+                verifier(page.eval_on_selector_all(".cellule-ecart", "l => l.map(x => x.dataset.niveau)") == niveaux_projet,
+                         f"{chemin.name} : niveaux du tableau des écarts")
+                a_risque = [n for n in niveaux_projet if n in ("alerte", "forte", "depasse")]
+                verifier(page.locator(".risque").count() == len(a_risque), f"{chemin.name} : nombre de risques")
+                rangs = {"depasse": 0, "forte": 1, "alerte": 2}
+                lus = [rangs[n] for n in page.eval_on_selector_all(".risque", "l => l.map(x => x.dataset.niveau)")]
+                verifier(lus == sorted(lus), f"{chemin.name} : risques non classés {lus}")
+                depasse_projet = "depasse" in niveaux_projet
+                verifier(page.locator(".verdict-depasse").count() == (1 if depasse_projet else 0), f"{chemin.name} : bandeau du projet")
+                if not depasse_projet:
+                    verifier(page.locator(".verdict-forte").count() == (1 if "forte" in niveaux_projet else 0), f"{chemin.name} : bandeau en avertissement")
+
+                # Jalons RE2020 puis calcul des seuils : une entrée par zone, avant les écarts, formule recalculée ici
+                zones = [z for b in modele["batiments"] for z in b["zones"]]
+                verifier(page.locator(".calcul-zone").count() == len(zones), f"{chemin.name} : calcul des seuils par zone")
+                titres = page.eval_on_selector_all(".titre-bloc", "l => l.map(x => x.textContent)")
+                verifier(titres[:3] == ["Jalons RE2020", "Calcul des seuils", "Écarts aux seuils"], f"{chemin.name} : ordre des blocs {titres}")
+                for z in zones:
+                    eq = page.evaluate("z => CalculSeuils.equations(z)", z)
+                    ci = z["coefficients"]["ic_construction"]
+                    ce = z["coefficients"]["ic_energie"]
+                    produit = sum(ci.get(k) or 0 for k in ("micombles", "misurf", "misurf_moy", "misurf_tot"))
+                    ajout = sum(ci.get(k) or 0 for k in ("migeo", "miinfra", "mivrd", "mipv", "mided"))
+                    attendu_ic = ci["ic_construction_maxmoyen"] * (1 + produit) + ajout
+                    attendu_en = ce["ic_energie_maxmoyen"] * (1 + sum(ce.get(k) or 0 for k in ("mcgeo", "mccombles", "mcsurf_moy", "mcsurf_tot", "mccat")))
+                    verifier(abs(eq[0]["calcule"] - attendu_ic) < 1e-6, f"{chemin.name} : calcul Ic construction {z['nom']}")
+                    verifier(abs(eq[1]["calcule"] - attendu_en) < 1e-6, f"{chemin.name} : calcul Ic énergie {z['nom']}")
+                    # Écart au seuil du RSEE : moins de 0,5 % sur tous les RSEE de test
+                    for e in eq[:2]:
+                        verifier(abs(e["ecart"]) < 0.005, f"{chemin.name} : {e['cle']} s'écarte du RSEE ({e['ecart']})")
+                    # Bbio, Cep, Cep,nr : la valeur moyenne déduite retrouve le seuil à l'arrondi près
+                    for e in eq[2:]:
+                        verifier(abs(e["calcule"] - e["seuil"]) <= 0.15, f"{chemin.name} : {e['cle']} {e['calcule']} / {e['seuil']}")
+                # Bâtiment à plusieurs zones : seuil = moyenne pondérée par la Sref
+                for b in modele["batiments"]:
+                    if len(b["zones"]) > 1:
+                        s = sum(z["sref"] for z in b["zones"])
+                        moyenne = sum(z["sref"] * z["indicateurs"]["ic_energie_max"] for z in b["zones"]) / s
+                        verifier(abs(moyenne - b["indicateurs"]["ic_energie_max"]) < 0.01, f"{chemin.name} : seuil pondéré {b['nom']}")
+
+                # Lien vers l'outil : aucun nom, valeurs dans les bornes
+                liens = page.eval_on_selector_all(".lien-outil", "l => l.map(x => [x.href, x.target, x.rel])")
+                verifier(len(liens) == len(zones), f"{chemin.name} : un lien par zone")
+                for href, cible, rel in liens:
+                    verifier(href.startswith("https://seuils-re2020.streamlit.app/?v="), f"{chemin.name} : adresse du lien {href}")
+                    verifier(cible == "_blank" and "noopener" in rel, f"{chemin.name} : ouverture du lien")
+                    decode = unquote(href)
+                    for nom in [modele["projet"]["nom"]] + [b["nom"] for b in modele["batiments"]] + [modele["projet"].get("commune")]:
+                        verifier(not nom or nom not in decode, f"{chemin.name} : nom transmis par le lien")
+                for i, b in enumerate(modele["batiments"]):
+                    page.locator(".noeud[data-type=batiment]").nth(i).click()
+                    verifier(page.locator(".exigence").count() == 6, f"{chemin.name} bâtiment {b['index']} : 6 exigences attendues")
+                    # Une famille de couleur par exigence ; carte de la famille carbone en orange
+                    familles = page.eval_on_selector_all(".exigence", "l => l.map(x => x.dataset.famille)")
+                    verifier(familles == ["carbone", "carbone", "bioclimatique", "energie", "energie", "confort"], f"{chemin.name} : familles {familles}")
+                    fond_carte = page.evaluate("getComputedStyle(document.querySelector('.exigence')).backgroundColor")
+                    verifier(fond_carte == "rgb(255, 154, 87)", f"{chemin.name} : fond de la carte carbone {fond_carte}")
+                    # Contour : épais pour une exigence à risque, fin pour une marge confortable
+                    bords = page.eval_on_selector_all(".exigence", "l => l.map(x => [x.dataset.niveau, getComputedStyle(x).borderTopWidth])")
+                    verifier(all((w == "6px") == (n in ("alerte", "forte", "depasse")) for n, w in bords), f"{chemin.name} : contours {bords}")
+                    # Heures d'inconfort : une ligne par groupe, valeurs du RSET
+                    groupes_b = b["indicateurs"]["groupes_dh"]
+                    lignes_h = page.eval_on_selector_all(".tableau-inconfort tbody tr", "l => l.map(r => [...r.querySelectorAll('td')].map(c => c.textContent))")
+                    verifier(len(lignes_h) == len(groupes_b), f"{chemin.name} bâtiment {b['index']} : lignes d'heures d'inconfort")
+                    for g, cellules in zip(groupes_b, lignes_h):
+                        for cle, texte_h in zip(("nb_h_inconf", "nb_h_inconf_1", "nb_h_inconf_2"), cellules[1:]):
+                            verifier(lire_nombre(texte_h) == g[cle], f"{chemin.name} : {cle} du groupe {g['index']} = {texte_h}")
+                    # Consommation d'énergie finale : 7 postes = Cef, mobilier à part ; écart signalé seulement au-delà des arrondis
+                    ind = b["indicateurs"]
+                    postes = ind.get("cef_postes") or {}
+                    if ind.get("cef") is not None:
+                        termes_cef = page.eval_on_selector_all(".ligne-cef >> nth=0 >> .terme-calcul",
+                            "l => l.map(t => [t.querySelector('.valeur-terme').textContent, t.className])")
+                        attendus_cef = [postes.get(c) for c in ("ch", "fr", "ecs", "ecl", "auxvent", "auxdist", "deplacement")] + [ind["cef"]]
+                        lus_cef = [None if v == "–" else lire_nombre(v) for v, _ in termes_cef[:8]]
+                        verifier(lus_cef == [None if v is None else round(v, 1) for v in attendus_cef], f"{chemin.name} bâtiment {b['index']} : Cef {lus_cef}")
+                        if postes.get("mobilier") is not None:
+                            verifier(len(termes_cef) == 9 and "terme-information" in termes_cef[8][1], f"{chemin.name} bâtiment {b['index']} : mobilier pour information")
+                        somme_cef = sum(v or 0 for v in attendus_cef[:7])
+                        verifier((page.locator(".ligne-cef >> nth=0 >> .ecart-calcul").count() == 1) == (abs(somme_cef - ind["cef"]) > 0.4),
+                                 f"{chemin.name} bâtiment {b['index']} : écart du Cef ({somme_cef:.2f} / {ind['cef']})")
+                    # Composition : les sommes du schéma tombent juste
+                    verifier(page.locator(".bloc-ic").count() == 4, f"{chemin.name} bâtiment {b['index']} : blocs de la composition")
+                    verifier(page.locator(".plus-bloc").count() == 2, f"{chemin.name} bâtiment {b['index']} : signes + de la composition")
+                    for total, termes in (("ic_construction", ("ic_composant", "ic_chantier")),
+                                          ("ic_batiment", ("ic_construction", "ic_eau", "ic_energie")),
+                                          ("ic_projet", ("ic_batiment", "ic_parcelle"))):
+                        somme = sum(ind[t] for t in termes)
+                        verifier(abs(somme - ind[total]) <= max(0.5, abs(ind[total]) * 0.002), f"{chemin.name} bâtiment {b['index']} : somme {total}")
+                        verifier(page.locator(f".total-ic[data-indicateur={total}]").count() >= 1,
+                                 f"{chemin.name} bâtiment {b['index']} : boîte {total}")
+                    verifier(page.locator(".composition + .note").count() == 0, f"{chemin.name} bâtiment {b['index']} : somme signalée fausse")
+                    verifier(page.locator(".boite-ic.avec-seuil").count() == 2, f"{chemin.name} bâtiment {b['index']} : deux indicateurs Ic avec seuil")
+                    attendu_depasse = "depasse" in statuts_attendus[b["index"]]
+                    verifier(page.locator(".verdict-depasse").count() == (1 if attendu_depasse else 0),
+                             f"{chemin.name} bâtiment {b['index']} : bandeau de verdict incohérent")
+                    if i == 0:
+                        page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_indicateurs.png")), full_page=True)
+
+                # Zone : mêmes blocs, libellé Ic zone
+                page.locator(".noeud[data-type=zone]").first.click()
+                verifier(page.locator(".exigence").count() == 6, f"{chemin.name} : 6 valeurs pour la zone")
+                verifier(page.locator(".total-ic[data-indicateur=ic_zone]").count() == 1, f"{chemin.name} : Ic zone dans la composition")
+
+                # Onglet Informations : une vue sans erreur pour chaque type de nœud
+                page.click("[data-onglet=informations]")
+                # Bâtiment : logements pour le logement, occupants pour le reste, ascenseurs du RSET
+                for i, b in enumerate(modele["batiments"]):
+                    page.locator(".noeud[data-type=batiment]").nth(i).click()
+                    infos = page.inner_text("#detail")
+                    tout_logement = all(z["logement"] for z in b["zones"])
+                    verifier(("Nombre de logements" in infos) == (b["nb_logement"] is not None), f"{chemin.name} bâtiment {b['index']} : ligne des logements")
+                    verifier(("Occupants" in infos) != tout_logement, f"{chemin.name} bâtiment {b['index']} : ligne des occupants")
+                    for libelle in ("Type de construction", "Construction neuve", "Nombre de niveaux en sous-sol", "Nombre de niveaux en surface"):
+                        verifier(libelle in infos, f"{chemin.name} bâtiment {b['index']} : {libelle} absent")
+                    ascenseurs = page.evaluate("""() => {
+                        const dt = [...document.querySelectorAll('#detail dt')].find((d) => d.textContent === "Nombre d'ascenseurs");
+                        return dt ? dt.nextElementSibling.textContent : null; }""")
+                    verifier(ascenseurs is not None and lire_nombre(ascenseurs) == b["nb_ascenseurs"], f"{chemin.name} bâtiment {b['index']} : ascenseurs {ascenseurs}")
+                    # Zones de logement : traversante ou non, d'après le RSET
+                    for z in b["zones"]:
+                        if z["logement"] and z["traversant"] is not None:
+                            verifier("Traversante" in infos, f"{chemin.name} zone {z['index']} : colonne Traversante absente")
+                # Projet : dates au format long, département avec son nom
+                page.locator(".noeud[data-type=projet]").first.click()
+                infos = page.inner_text("#detail")
+                verifier(not re.search(r"\d{4}-\d{2}-\d{2}|\d{2}/\d{2}/\d{4}", infos), f"{chemin.name} : date au format court")
+                code_dep = modele["informations"]["localisation"]["departement"]
+                if code_dep:
+                    cle_dep = code_dep.zfill(2) if code_dep.isdigit() else code_dep
+                    verifier(f"{cle_dep} – {departements[cle_dep]}" in infos, f"{chemin.name} : département {code_dep}")
+                # Localisation : note sur la zone sismique ; note d'altitude seulement si Datas_Comp contredit le RSET
+                loc = attendu["informations"]["localisation"]
+                if loc["zone_sismique"]:
+                    verifier("souvent laissée à sa valeur par défaut" in infos, f"{chemin.name} : note zone sismique absente")
+                ecart_alt = loc["altitude_datas_comp"] is not None and loc["altitude"] != loc["altitude_datas_comp"]
+                verifier(("probablement mal saisie" in infos) == ecart_alt, f"{chemin.name} : note d'altitude (écart {ecart_alt})")
+                # Composants : identifiants INIES en lien vers base-inies.fr, nouvel onglet
+                page.click("[data-onglet=composants]")
+                liens_inies = page.eval_on_selector_all("a[href*='base-inies.fr']", "l => l.map(a => [a.href, a.target, a.rel])")
+                verifier(len(liens_inies) > 0, f"{chemin.name} : aucun lien INIES")
+                verifier(all(re.fullmatch(r"https://www\.base-inies\.fr/consultation/infos-produit/\d+", h) and t == "_blank" and "noopener" in r
+                             for h, t, r in liens_inies), f"{chemin.name} : liens INIES mal formés")
+                page.click("[data-onglet=informations]")
+                for type_noeud in ("projet", "batiment", "zone", "parcelle"):
+                    noeuds = page.locator(f".noeud[data-type={type_noeud}]")
+                    if noeuds.count():
+                        noeuds.first.click()
+                        verifier(page.locator("#detail .infos").count() > 0, f"{chemin.name} : Informations vide ({type_noeud})")
+                        for rel in page.eval_on_selector_all("a[href*='openstreetmap']", "l => l.map(a => a.rel)"):
+                            verifier("noreferrer" in rel, f"{chemin.name} : lien OpenStreetMap sans noreferrer")
+                            verifier("OpenStreetMap" in page.inner_text("#detail"), f"{chemin.name} : note OpenStreetMap absente")
+                page.locator(".noeud[data-type=projet]").click()
+                libelle_phase = {"1": "Programmation", "2": "Conception", "3": "Réalisation", "4": "Exploitation"}.get(modele["projet"]["phase"])
+                attendu_phase = f"{libelle_phase} code {modele['projet']['phase']}" if libelle_phase else f"code {modele['projet']['phase']}"
+                verifier(attendu_phase in page.inner_text("#detail").replace("\n", " "), f"{chemin.name} : phase du projet, attendu {attendu_phase}")
+                page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_informations.png")), full_page=True)
+
+                # Onglet Composants : nombre de lignes affichées et tableau des lots
+                page.click("[data-onglet=composants]")
+                for i, b in enumerate(modele["batiments"]):
+                    page.locator(".noeud[data-type=batiment]").nth(i).click()
+                    verifier(page.locator(".tableau-composants tbody tr").count() == b["_nb_regroupees"],
+                             f"{chemin.name} bâtiment {b['index']} : lignes affichées ≠ lignes regroupées")
+                    nb_lots = len(b["impacts_lots"]) + sum(len(l["sous_lots"]) for l in b["impacts_lots"].values())
+                    verifier(page.locator(".tableau-lots tbody tr").count() == nb_lots,
+                             f"{chemin.name} bâtiment {b['index']} : lignes du tableau des lots")
+                    # Lots à 0 dans le RSEE : Ic = somme des phases de la référence Python
+                    lots_nuls = not any(l["ic"] for l in b["impacts_lots"].values())
+                    verifier(("somme des phases" in page.inner_text("#detail")) == lots_nuls, f"{chemin.name} : note sur la somme des phases")
+                    if lots_nuls:
+                        nb_lots_nuls += 1
+                        phases_ref = graphiques_reference(chemin)[b["index"]]["lots"]
+                        lignes_lots = lire_ic_lots(page)
+                        for ref_lot, ic_lu, ded_lu, udd_lu, stock_lu in lignes_lots:
+                            verifier(abs(lire_nombre(ic_lu) - phases_ref[ref_lot]) <= 0.051, f"{chemin.name} lot {ref_lot} : Ic ≠ somme des phases")
+                            verifier(abs(lire_nombre(ded_lu) - b["impacts_lots"][ref_lot]["ic_ded"]) <= 0.051, f"{chemin.name} lot {ref_lot} : Ic DED")
+                            verifier(udd_lu == "–" and stock_lu == "–", f"{chemin.name} lot {ref_lot} : UDD ou StockC affiché")
+                        ic_lus = [lire_nombre(l[1]) for l in lignes_lots]
+                        verifier(ic_lus == sorted(ic_lus, reverse=True), f"{chemin.name} : lots non triés par impact")
+                    if i == 0:
+                        # L'arborescence reste dans sa colonne, même avec un nom long
+                        bord_arbre, bord_detail = page.evaluate("""() => [
+                            Math.max(...[...document.querySelectorAll('.noeud')].map(n => n.getBoundingClientRect().right)),
+                            document.querySelector('#detail').getBoundingClientRect().left]""")
+                        verifier(bord_arbre <= bord_detail, f"{chemin.name} : l'arborescence déborde sur le détail")
+                        page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_composants.png")), full_page=True)
+                z = modele["batiments"][0]["zones"][0]
+                page.locator(".noeud[data-type=zone]").first.click()
+                verifier(page.locator(".tableau-composants tbody tr").count() == len(z["lignes"]), f"{chemin.name} : lignes de la zone")
+                # Filtre « Énergie » appliqué depuis l'interface
+                page.select_option(".filtre select >> nth=0", "energie")
+                verifier(page.locator(".tableau-composants tbody tr").count() == sum(1 for l in z["lignes"] if l["contributeur"] == "energie"),
+                         f"{chemin.name} : filtre Énergie dans l'interface")
+                page.select_option(".filtre select >> nth=0", "")
+
+                # Graphiques : calculs JS = référence Python, puis tracé de chaque vue
+                attendu_g = graphiques_reference(chemin)
+                for b in modele["batiments"]:
+                    ref_g = attendu_g[b["index"]]
+                    calc = page.evaluate("""b => {
+                        const lots = CalculsGraphiques.lots(b.impacts_lots, b.indicateurs.ic_composant);
+                        const lignes = b.zones.flatMap(z => z.lignes).filter(l => l.contributeur === 'composant');
+                        const natures = {};
+                        for (const l of lignes) {
+                            const n = CalculsGraphiques.natureFiche(l);
+                            natures[n] = (natures[n] || 0) + 1;
+                        }
+                        return {
+                            contributeurs: CalculsGraphiques.contributeurs(b.indicateurs),
+                            lots,
+                            ecarts: CalculsGraphiques.ecartsSeuils(b.indicateurs),
+                            stock: CalculsGraphiques.stockC(b.indicateurs),
+                            natures,
+                            top: CalculsGraphiques.topSousLots(b.impacts_lots, 1000),
+                        };
+                    }""", b)
+                    nom_b = f"{chemin.name} bâtiment {b['index']}"
+                    verifier(calc["contributeurs"]["valeurs"] == ref_g["valeurs"], f"{nom_b} : contributeurs")
+                    for r, v in ref_g["lots"].items():
+                        verifier(abs(calc["lots"]["valeurs"][r] - v) < 1e-6, f"{nom_b} : lot {r}")
+                    parts_macro = [m["part"] for m in calc["lots"]["macro_lots"]]
+                    for part, cle in zip(parts_macro, ("gros", "second", "techniques")):
+                        verifier(abs(part - ref_g["macro"][cle]) < 1e-9, f"{nom_b} : macro-lot {cle}")
+                    verifier(abs(sum(parts_macro) - 1) < 1e-9, f"{nom_b} : macro-lots ≠ 100 %")
+                    verifier(calc["contributeurs"]["seuil_construction"] == ref_g["seuil_construction"], f"{nom_b} : seuil Ic construction")
+                    verifier(calc["natures"] == ref_g["natures_lignes"], f"{nom_b} : natures {calc['natures']} ≠ {ref_g['natures_lignes']}")
+                    verifier(calc["stock"] == ref_g["stock_c"], f"{nom_b} : StockC")
+                    # Écart : même signe que le verdict de l'onglet Indicateurs
+                    for e in calc["ecarts"]:
+                        if e["ecart"] is not None:
+                            verifier((e["ecart"] > 0) == (e["statut"] == "depasse"), f"{nom_b} : écart {e['cle']} incohérent avec le verdict")
+                    # Sous-lots + reste non détaillé = somme des lots, aux restes ignorés près (moins de 0,5 par lot)
+                    somme_top = sum(l["valeur"] for l in calc["top"]["lignes"])
+                    verifier(somme_top >= calc["lots"]["somme"] - 13 * 0.5, f"{nom_b} : sous-lots + restes < somme des lots")
+
+                page.click("[data-onglet=graphiques]")
+                page.locator(".noeud[data-type=projet]").click()
+                attendre(page, "typeof Plotly !== 'undefined' && document.querySelector('.carte-graphique')")
+                nb_proj = 7 if len(modele["batiments"]) > 1 else 8  # un seul bâtiment : mêmes graphiques que sa vue
+                verifier(page.locator(".carte-graphique").count() == nb_proj, f"{chemin.name} : graphiques du projet")
+                attendre(page, "document.querySelectorAll('.graphique.avec-trace .main-svg').length > 0")
+                page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_graphiques_projet.png")), full_page=True)
+                for i, b in enumerate(modele["batiments"]):
+                    page.locator(".noeud[data-type=batiment]").nth(i).click()
+                    verifier(page.locator(".carte-graphique").count() == 8, f"{chemin.name} bâtiment {b['index']} : 8 graphiques attendus")
+                    verifier(page.locator(".graphique.avec-trace").count() >= 6, f"{chemin.name} bâtiment {b['index']} : graphiques tracés")
+                    ordre = page.eval_on_selector_all(".carte-graphique", "c => c.map(x => x.dataset.graphique)")
+                    verifier(ordre == ["contributeurs", "lots", "ecarts", "sous_lots", "types", "natures", "stock", "enveloppe"],
+                             f"{chemin.name} bâtiment {b['index']} : ordre des graphiques {ordre}")
+                    cadre = page.text_content("[data-graphique=contributeurs] .legende-cadre")
+                    verifier(all(t in cadre for t in ("composants + chantier", "Composants", "Chantier", "Seuil Ic construction")),
+                             f"{chemin.name} bâtiment {b['index']} : cadre de la légende incomplet ({cadre})")
+                    hors_cadre = page.text_content("[data-graphique=contributeurs] .legende-contributeurs").replace(cadre, "")
+                    verifier("Énergie" in hors_cadre and "Eau" in hors_cadre, f"{chemin.name} bâtiment {b['index']} : énergie et eau hors du cadre")
+                    nb_traits = page.evaluate("""() => document.querySelector('[data-graphique=contributeurs] .graphique').layout.shapes
+                        .filter(s => s.line && s.line.color === REGLAGES_GRAPHIQUES.couleur_seuil).length""")
+                    verifier(nb_traits == 1,
+                             f"{chemin.name} bâtiment {b['index']} : trait du seuil Ic construction absent")
+                    verifier(page.locator(".carte-macro").count() == 3, f"{chemin.name} bâtiment {b['index']} : cartes des macro-lots")
+                    # Enveloppe : tableau ouvert, une ligne par indicateur et les baies par orientation ;
+                    # une réglette par indicateur classé (bâtiment de logement seulement)
+                    if b.get("enveloppe"):
+                        nb_lignes = page.evaluate("CLASSEMENT_ENVELOPPE.length") + 1
+                        verifier(page.locator("[data-graphique=enveloppe] tbody tr").count() == nb_lignes,
+                                 f"{chemin.name} bâtiment {b['index']} : lignes du tableau d'enveloppe")
+                        verifier(page.evaluate("document.querySelector('[data-graphique=enveloppe] details').open"),
+                                 f"{chemin.name} bâtiment {b['index']} : tableau d'enveloppe fermé")
+                        logement = bool(b["zones"]) and all(z["logement"] for z in b["zones"])
+                        attendues = page.evaluate("""([b, logement]) => logement ? CLASSEMENT_ENVELOPPE.filter(l =>
+                            EnveloppeRSET.classer(b.enveloppe.valeurs[l.cle] ?? null, l)).length : 0""", [b, logement])
+                        tracees = page.evaluate("""() => { const g = document.querySelector('[data-graphique=enveloppe] .graphique');
+                            return g.data && g.data.length ? g.data[0].y.length : 0; }""")
+                        verifier(tracees == attendues, f"{chemin.name} bâtiment {b['index']} : réglettes d'enveloppe {tracees} ≠ {attendues}")
+                    if i == 0:
+                        page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_graphiques.png")), full_page=True)
+                # Top N réglable
+                page.locator(".noeud[data-type=batiment]").first.click()
+                champ_n = page.locator("[data-graphique=sous_lots] input")
+                champ_n.fill("3")
+                champ_n.dispatch_event("change")
+                verifier(page.locator("[data-graphique=sous_lots] tbody tr").count() == 3, f"{chemin.name} : top N")
+                champ_n.fill("10")
+                champ_n.dispatch_event("change")
+                page.locator(".noeud[data-type=zone]").first.click()
+                verifier(page.locator(".carte-graphique").count() == 8, f"{chemin.name} : graphiques de la zone")
+                page.locator(".noeud[data-type=parcelle]").first.click()
+                verifier(page.locator(".carte-graphique").count() == 0, f"{chemin.name} : pas de graphique pour la parcelle")
+                page.click("[data-onglet=synthese]")
+
+                # Synthèse : écart aux seuils en tête, 6 lignes par bâtiment, niveaux = calcul JS
+                page.locator(".noeud[data-type=projet]").click()
+                verifier(page.locator("#detail > .carte").first.get_attribute("class").find("carte-ecarts") >= 0,
+                         f"{chemin.name} : écart aux seuils absent de la tête de la Synthèse")
+                verifier(page.locator(".ligne-ecart").count() == 6 * len(modele["batiments"]), f"{chemin.name} : lignes d'écart du projet")
+                niveaux_attendus = page.evaluate("""bs => bs.flatMap(b => CalculsGraphiques.ecartsSeuils(b.indicateurs).map(CalculsGraphiques.niveauMarge))""", modele["batiments"])
+                niveaux_lus = page.eval_on_selector_all(".ligne-ecart", "l => l.map(x => x.dataset.niveau)")
+                verifier(niveaux_lus == niveaux_attendus, f"{chemin.name} : niveaux d'avertissement affichés")
+                page.locator(".noeud[data-type=zone]").first.click()
+                verifier(page.locator(".ligne-ecart").count() == 6, f"{chemin.name} : lignes d'écart de la zone")
+                page.locator(".noeud[data-type=parcelle]").first.click()
+                verifier(page.locator(".ligne-ecart").count() == 0, f"{chemin.name} : pas d'écart pour la parcelle")
+                page.locator(".noeud[data-type=projet]").click()
+                page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_synthese.png")), full_page=True)
+
+            print("3 ter. Ic énergie absent : champ de saisie")
+            with tempfile.TemporaryDirectory() as tmp:
+                arbre = ET.parse(rsee[0])
+                perf = arbre.getroot().find("RSEnv/sortie_projet/batiment/indicateur_perf_env")
+                perf.remove(perf.find("ic_energie"))
+                fichier = Path(tmp) / "sans_energie.xml"
                 arbre.write(fichier, encoding="utf-8", xml_declaration=True)
                 ouvrir_rsee(page, fichier)
-                verifier(page.evaluate("Etat.modele.jalon.annee") == jalon, f"{fichier.name} : jalon {page.evaluate('Etat.modele.jalon.annee')}")
-                for b in page.evaluate("Etat.modele.batiments.map(b => b.indicateurs)"):
-                    ev = page.evaluate("ind => EvaluationIndicateurs.evaluerTout(ind).slice(0, 2).map(e => [e.seuil, e.seuil_jalon, e.jalon_absent])", b)
-                    if source in avec_jalons:
-                        attendu_s = [[b[f"ic_construction_max_{jalon}"], jalon, False], [b[f"ic_energie_max_{min(jalon, 2028)}"], jalon, False]]
-                    else:
-                        attendu_s = [[b.get("ic_construction_max"), None, True], [b.get("ic_energie_max"), None, True]]
-                    verifier(ev == attendu_s, f"{fichier.name} : seuils Ic {ev}, attendu {attendu_s}")
+                page.click("[data-onglet=graphiques]")
+                page.locator(".noeud[data-type=batiment]").first.click()
+                # Logo du HUB (fichier local) sur chaque graphique ; titres et données aux couleurs du HUB
+                nb_cartes = page.locator(".carte-graphique").count()
+                verifier(nb_cartes > 0 and page.locator(".carte-graphique > img.logo-hub").count() == nb_cartes, "logo du HUB absent d'un graphique")
+                attendre(page, "[...document.querySelectorAll('.logo-hub')].every(i => i.complete)")
+                verifier(page.evaluate("[...document.querySelectorAll('.logo-hub')].every(i => i.naturalWidth > 0 && i.clientHeight === 86 && getComputedStyle(i).zIndex === '5')"), "logo du HUB non chargé ou mauvaise taille")
+                couleurs = page.evaluate("""() => {
+                    const style = (s) => getComputedStyle(document.querySelector(s));
+                    return [style('.carte-graphique > h3').color, style('.donnees-graphique summary').color,
+                            style('.donnees-graphique thead th').backgroundColor, style('.donnees-graphique thead th').color];
+                }""")
+                verifier(couleurs == ["rgb(0, 0, 0)", "rgb(0, 0, 0)", "rgb(255, 192, 0)", "rgb(0, 0, 0)"], f"couleurs du HUB : {couleurs}")
+                # Seul le logo du HUB (0.9.9) est un lien dans l'en-tête ; titre et logo de l'appli ne le sont pas
+                verifier(page.locator(".entete a:not(.logo-hub-entete)").count() == 0, "logo ou titre cliquable dans l'en-tête")
+                lien_hub = page.locator(".pied a", has_text="HUB Bas Carbone")
+                verifier(lien_hub.get_attribute("href") == "https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/", "lien du HUB dans le pied de page")
+                champ = page.locator("[data-graphique=contributeurs] .parametre-graphique input")
+                verifier(champ.count() == 1, "pas de champ de saisie quand l'Ic énergie manque")
+                champ.fill("123")
+                champ.dispatch_event("change")
+                texte_carte = page.inner_text("[data-graphique=contributeurs]")
+                verifier("saisi à la main" in texte_carte, "mention de la valeur saisie absente")
+                verifier("123" in page.text_content("[data-graphique=contributeurs] table"), "valeur saisie absente du tableau")
+                page.click("[data-onglet=synthese]")
+
+            print("3 quater. Lots à 0 : non renseigné sans phases")
+            verifier(nb_lots_nuls > 0, "aucun RSEE de test avec tous les lots à 0")
+            with tempfile.TemporaryDirectory() as tmp:
+                arbre = ET.parse(rsee[0])
+                for lot in arbre.getroot().findall("RSEnv/sortie_projet/batiment/contributeur/composant/lot"):
+                    for el in [lot, *lot.findall("sous_lot")]:
+                        el.find("ic").text = "0"
+                        el.remove(el.find("indicateur_co2_dynamique"))
+                fichier = Path(tmp) / "sans_phases.xml"
+                arbre.write(fichier, encoding="utf-8", xml_declaration=True)
+                ouvrir_rsee(page, fichier)
+                page.click("[data-onglet=composants]")
+                page.locator(".noeud[data-type=batiment]").first.click()
+                verifier("n'est pas renseigné" in page.inner_text("#detail"), "sans phases : mention « non renseigné » absente")
+                verifier(all(l[1] == "–" and l[2] == "–" for l in lire_ic_lots(page)), "sans phases : une valeur est affichée")
+                page.click("[data-onglet=synthese]")
+
+            print("3 quater bis. Estimation des seuils des jalons : précision annoncée")
+            precision = page.evaluate("REGLAGES_SEUILS.precision_estimation")
+            ecarts_estimation = []
+            for chemin in rsee:
+                if b"<ic_construction_max_2025>" not in chemin.read_bytes():
+                    continue
+                ouvrir_rsee(page, chemin)
+                ecarts_estimation += page.evaluate("""() => Etat.modele.batiments.flatMap(b => b.zones).flatMap(z => {
+                    const e = CalculSeuils.estimerJalonsZone(z);
+                    return e ? INDICATEURS.jalons.map(a => (e.seuils[a] / z.indicateurs["ic_construction_max_" + a] - 1) * 100) : [];
+                })""")
+            verifier(bool(ecarts_estimation), "aucune zone de test pour mesurer la précision de l'estimation")
+            if ecarts_estimation:
+                print(f"   écarts de l'estimation : {min(ecarts_estimation):+.1f} % à {max(ecarts_estimation):+.1f} % sur {len(ecarts_estimation)} seuils")
+                verifier(precision["ecart_min"] <= min(ecarts_estimation) and max(ecarts_estimation) <= precision["ecart_max"],
+                         f"précision annoncée ({precision['ecart_min']} à {precision['ecart_max']} %) dépassée : "
+                         f"{min(ecarts_estimation):+.1f} à {max(ecarts_estimation):+.1f} %")
+
+            print("   affichage de l'estimation")
+            estimables = [c for c in rsee if b"<ic_construction_max_2025>" not in c.read_bytes()]
+            if estimables:
+                ouvrir_rsee(page, estimables[0])
                 page.click("[data-onglet=indicateurs]")
                 page.locator(".noeud[data-type=batiment]").first.click()
-                texte_i = page.inner_text("#detail")
-                verifier(f"Jalon applicable : RE{jalon}" in texte_i, f"{fichier.name} : jalon applicable absent de l'onglet Indicateurs")
-                titres = page.eval_on_selector_all("#detail .titre-bloc", "t => t.map(e => e.textContent)")
-                verifier(titres.index("Jalons RE2020") < titres.index("Calcul des seuils") if "Jalons RE2020" in titres else False,
-                         f"{fichier.name} : section des jalons absente ou après le calcul des seuils ({titres})")
-                if source in avec_jalons:
-                    verifier(f"(RE{jalon})" in texte_i and "Niveau atteint" in texte_i, f"{fichier.name} : seuil du jalon ou niveau atteint absent")
-                    verifier(page.locator(".marches-jalons .marche").count() == 4, f"{fichier.name} : échelle des jalons incomplète")
-                    b0 = page.evaluate("Etat.modele.batiments[0].indicateurs")
-                    atteint = page.evaluate("ind => EvaluationIndicateurs.niveauJalons(ind).atteint", b0)
-                    marque = page.locator(".marche.atteint .marche-jalon")
-                    verifier((marque.count() == 0) if atteint is None else marque.inner_text().startswith(f"RE{atteint}"),
-                             f"{fichier.name} : marche du niveau atteint ({atteint})")
-                else:
-                    verifier(f"Seuil de RE{jalon} absent du RSEE" in texte_i, f"{fichier.name} : absence du seuil du jalon non signalée")
-                verifier(f"RE{jalon}" in page.inner_text(".noeud[data-type=projet]"), f"{fichier.name} : jalon absent du bloc du projet dans l'arborescence")
-                page.screenshot(path=str(DOSSIER_CAPTURES / f"_jalon_{jalon}.png"), full_page=True)
-                page.click("[data-onglet=informations]")
-                page.locator(".noeud[data-type=projet]").click()
-                verifier(re.search(rf"Jalon RE2020 applicable\s+RE{jalon}", page.inner_text("#detail")) is not None,
-                         f"{fichier.name} : jalon absent de l'onglet Informations")
+                ind0 = page.evaluate("Etat.modele.batiments[0].indicateurs")
+                if page.evaluate("ind => EvaluationIndicateurs.niveauJalons(ind).estime", ind0):
+                    texte_e = page.inner_text("#detail")
+                    verifier("Seuils des jalons estimés : le RSEE ne les donne pas" in texte_e and "Mi DED" in texte_e and "(estimation)" in texte_e,
+                             f"{estimables[0].name} : estimation non signalée")
+                    jalon_rsee = ind0["ic_construction_max_estime"]["jalon_rsee"]
+                    for k in range(page.locator(".marche").count()):
+                        m = page.locator(".marche").nth(k)
+                        est_rsee = m.locator(".marche-jalon").inner_text().startswith(f"RE{jalon_rsee}")
+                        verifier(("≈" in m.inner_text()) != est_rsee, f"{estimables[0].name} : marche {k} mal marquée (estimée ou RSEE)")
                 page.click("[data-onglet=synthese]")
 
-        print("3 quinquies. RSET seul : bâtiments, zones et DH lus dans le RSET")
-        with tempfile.TemporaryDirectory() as tmp:
-            for chemin in rsee:
-                arbre = ET.parse(chemin)
-                racine_xml = arbre.getroot()
-                if racine_xml.find("RSET/Entree_Projet/Batiment_Collection/Batiment") is None:
-                    continue
-                _, _, groupes_ref = indicateurs_reference(racine_xml)
-                racine_xml.remove(racine_xml.find("RSEnv"))
-                fichier = Path(tmp) / ("rset_" + chemin.name)
-                print(" -", fichier.name)
+            print("3 quater ter. Jalon du PC après 2024 : seuils Ic du jalon")
+            avec_jalons = [c for c in rsee if b"<ic_construction_max_2025>" in c.read_bytes()]
+            sans_jalons = [c for c in rsee if b"<ic_construction_max_2025>" not in c.read_bytes()]
+            verifier(bool(avec_jalons) and bool(sans_jalons), "RSEE de test avec et sans seuils par jalon")
+            with tempfile.TemporaryDirectory() as tmp:
+                cas_jalons = [(avec_jalons[0], "2026-03-15", 2025), (avec_jalons[0], "2032-09-01", 2031), (sans_jalons[0], "2029-06-01", 2028)]
+                for source, date_pc, jalon in cas_jalons if avec_jalons and sans_jalons else []:
+                    arbre = ET.parse(source)
+                    op = arbre.getroot().find("Datas_Comp/donnees_generales/operation")
+                    (op.find("date_depot_PC") if op.find("date_depot_PC") is not None else ET.SubElement(op, "date_depot_PC")).text = date_pc
+                    fichier = Path(tmp) / f"pc_{jalon}_{source.name}"
+                    print(" -", fichier.name)
+                    arbre.write(fichier, encoding="utf-8", xml_declaration=True)
+                    ouvrir_rsee(page, fichier)
+                    verifier(page.evaluate("Etat.modele.jalon.annee") == jalon, f"{fichier.name} : jalon {page.evaluate('Etat.modele.jalon.annee')}")
+                    for b in page.evaluate("Etat.modele.batiments.map(b => b.indicateurs)"):
+                        ev = page.evaluate("ind => EvaluationIndicateurs.evaluerTout(ind).slice(0, 2).map(e => [e.seuil, e.seuil_jalon, e.jalon_absent])", b)
+                        if source in avec_jalons:
+                            attendu_s = [[b[f"ic_construction_max_{jalon}"], jalon, False], [b[f"ic_energie_max_{min(jalon, 2028)}"], jalon, False]]
+                        else:
+                            attendu_s = [[b.get("ic_construction_max"), None, True], [b.get("ic_energie_max"), None, True]]
+                        verifier(ev == attendu_s, f"{fichier.name} : seuils Ic {ev}, attendu {attendu_s}")
+                    page.click("[data-onglet=indicateurs]")
+                    page.locator(".noeud[data-type=batiment]").first.click()
+                    texte_i = page.inner_text("#detail")
+                    verifier(f"Jalon applicable : RE{jalon}" in texte_i, f"{fichier.name} : jalon applicable absent de l'onglet Indicateurs")
+                    titres = page.eval_on_selector_all("#detail .titre-bloc", "t => t.map(e => e.textContent)")
+                    verifier(titres.index("Jalons RE2020") < titres.index("Calcul des seuils") if "Jalons RE2020" in titres else False,
+                             f"{fichier.name} : section des jalons absente ou après le calcul des seuils ({titres})")
+                    if source in avec_jalons:
+                        verifier(f"(RE{jalon})" in texte_i and "Niveau atteint" in texte_i, f"{fichier.name} : seuil du jalon ou niveau atteint absent")
+                        verifier(page.locator(".marches-jalons .marche").count() == 4, f"{fichier.name} : échelle des jalons incomplète")
+                        b0 = page.evaluate("Etat.modele.batiments[0].indicateurs")
+                        atteint = page.evaluate("ind => EvaluationIndicateurs.niveauJalons(ind).atteint", b0)
+                        marque = page.locator(".marche.atteint .marche-jalon")
+                        verifier((marque.count() == 0) if atteint is None else marque.inner_text().startswith(f"RE{atteint}"),
+                                 f"{fichier.name} : marche du niveau atteint ({atteint})")
+                    else:
+                        verifier(f"Seuil de RE{jalon} absent du RSEE" in texte_i, f"{fichier.name} : absence du seuil du jalon non signalée")
+                    verifier(f"RE{jalon}" in page.inner_text(".noeud[data-type=projet]"), f"{fichier.name} : jalon absent du bloc du projet dans l'arborescence")
+                    page.screenshot(path=str(DOSSIER_CAPTURES / f"_jalon_{jalon}.png"), full_page=True)
+                    page.click("[data-onglet=informations]")
+                    page.locator(".noeud[data-type=projet]").click()
+                    verifier(re.search(rf"Jalon RE2020 applicable\s+RE{jalon}", page.inner_text("#detail")) is not None,
+                             f"{fichier.name} : jalon absent de l'onglet Informations")
+                    page.click("[data-onglet=synthese]")
+
+            print("3 quinquies. RSET seul : bâtiments, zones et DH lus dans le RSET")
+            with tempfile.TemporaryDirectory() as tmp:
+                for chemin in rsee:
+                    arbre = ET.parse(chemin)
+                    racine_xml = arbre.getroot()
+                    if racine_xml.find("RSET/Entree_Projet/Batiment_Collection/Batiment") is None:
+                        continue
+                    _, _, groupes_ref = indicateurs_reference(racine_xml)
+                    racine_xml.remove(racine_xml.find("RSEnv"))
+                    fichier = Path(tmp) / ("rset_" + chemin.name)
+                    print(" -", fichier.name)
+                    arbre.write(fichier, encoding="utf-8", xml_declaration=True)
+                    ouvrir_rsee(page, fichier)
+                    m = page.evaluate("""() => ({ rset: Etat.modele.rset_seul, alertes: Etat.modele.alertes,
+                        zones_rset: [...Etat.modele.batiments.flatMap(b => b.zones.map(z => z.index))],
+                        groupes: Etat.modele.batiments.flatMap(b => b.zones.flatMap(z => z.indicateurs.groupes_dh.map(g =>
+                            ({ index: g.index, batiment: g.batiment, zone: g.zone, dh: g.dh, dh_max: g.dh_max })))) })""")
+                    verifier(m["rset"] is True, f"{chemin.name} sans RSEnv : non reconnu comme RSET seul")
+                    verifier(page.inner_text("#info-fichier").startswith("RSET · "), f"{chemin.name} sans RSEnv : type absent de la ligne du fichier")
+                    verifier(page.text_content("#titre-arbre") == "Arborescence du RSET", f"{chemin.name} sans RSEnv : titre de l'arborescence")
+                    zones_entree = [z.findtext("Index") for z in racine_xml.findall("RSET/Entree_Projet/Batiment_Collection/Batiment/Zone_Collection/Zone")]
+                    verifier(m["zones_rset"] == zones_entree, f"{chemin.name} sans RSEnv : zones {m['zones_rset']} au lieu de {zones_entree}")
+                    attendus = [{k: g[k] for k in ("index", "batiment", "zone", "dh", "dh_max")} for g in groupes_ref if g["zone"] in zones_entree]
+                    comparer(m["groupes"], attendus, f"{chemin.name} sans RSEnv : groupes DH")
+                    verifier(any(a.startswith("RSET seul") for a in m["alertes"]), f"{chemin.name} sans RSEnv : alerte RSET seul absente")
+                    if groupes_ref:
+                        verifier(any("rattachés aux zones" in a for a in m["alertes"]), f"{chemin.name} sans RSEnv : alerte de rattachement absente")
+                    for onglet in ("synthese", "informations", "indicateurs", "composants", "graphiques"):
+                        page.click(f"[data-onglet={onglet}]")
+                        for k in range(page.locator(".noeud").count()):
+                            page.locator(".noeud").nth(k).click()
+                    page.click("[data-onglet=synthese]")
+                    page.locator(".noeud[data-type=projet]").click()
+                page.screenshot(path=str(DOSSIER_CAPTURES / "_rset_seul.png"), full_page=True)
+
+                # RSEE complet, puis RSEnv seul (RSEE privé de son RSET) : type annoncé
+                ouvrir_rsee(page, rsee[0])
+                verifier(page.inner_text("#info-fichier").startswith("RSEE · "), "RSEE : type absent de la ligne du fichier")
+                verifier(page.text_content("#titre-arbre") == "Arborescence du RSEE", "RSEE : titre de l'arborescence")
+                arbre = ET.parse(rsee[0])
+                arbre.getroot().remove(arbre.getroot().find("RSET"))
+                fichier = Path(tmp) / "rsenv_seul.xml"
                 arbre.write(fichier, encoding="utf-8", xml_declaration=True)
                 ouvrir_rsee(page, fichier)
-                m = page.evaluate("""() => ({ rset: Etat.modele.rset_seul, alertes: Etat.modele.alertes,
-                    zones_rset: [...Etat.modele.batiments.flatMap(b => b.zones.map(z => z.index))],
-                    groupes: Etat.modele.batiments.flatMap(b => b.zones.flatMap(z => z.indicateurs.groupes_dh.map(g =>
-                        ({ index: g.index, batiment: g.batiment, zone: g.zone, dh: g.dh, dh_max: g.dh_max })))) })""")
-                verifier(m["rset"] is True, f"{chemin.name} sans RSEnv : non reconnu comme RSET seul")
-                verifier(page.inner_text("#info-fichier").startswith("RSET · "), f"{chemin.name} sans RSEnv : type absent de la ligne du fichier")
-                verifier(page.text_content("#titre-arbre") == "Arborescence du RSET", f"{chemin.name} sans RSEnv : titre de l'arborescence")
-                zones_entree = [z.findtext("Index") for z in racine_xml.findall("RSET/Entree_Projet/Batiment_Collection/Batiment/Zone_Collection/Zone")]
-                verifier(m["zones_rset"] == zones_entree, f"{chemin.name} sans RSEnv : zones {m['zones_rset']} au lieu de {zones_entree}")
-                attendus = [{k: g[k] for k in ("index", "batiment", "zone", "dh", "dh_max")} for g in groupes_ref if g["zone"] in zones_entree]
-                comparer(m["groupes"], attendus, f"{chemin.name} sans RSEnv : groupes DH")
-                verifier(any(a.startswith("RSET seul") for a in m["alertes"]), f"{chemin.name} sans RSEnv : alerte RSET seul absente")
-                if groupes_ref:
-                    verifier(any("rattachés aux zones" in a for a in m["alertes"]), f"{chemin.name} sans RSEnv : alerte de rattachement absente")
-                for onglet in ("synthese", "informations", "indicateurs", "composants", "graphiques"):
-                    page.click(f"[data-onglet={onglet}]")
-                    for k in range(page.locator(".noeud").count()):
-                        page.locator(".noeud").nth(k).click()
-                page.click("[data-onglet=synthese]")
-                page.locator(".noeud[data-type=projet]").click()
-            page.screenshot(path=str(DOSSIER_CAPTURES / "_rset_seul.png"), full_page=True)
-
-            # RSEE complet, puis RSEnv seul (RSEE privé de son RSET) : type annoncé
-            ouvrir_rsee(page, rsee[0])
-            verifier(page.inner_text("#info-fichier").startswith("RSEE · "), "RSEE : type absent de la ligne du fichier")
-            verifier(page.text_content("#titre-arbre") == "Arborescence du RSEE", "RSEE : titre de l'arborescence")
-            arbre = ET.parse(rsee[0])
-            arbre.getroot().remove(arbre.getroot().find("RSET"))
-            fichier = Path(tmp) / "rsenv_seul.xml"
-            arbre.write(fichier, encoding="utf-8", xml_declaration=True)
-            ouvrir_rsee(page, fichier)
-            verifier(page.evaluate("Etat.modele.type_fichier") == "RSEnv", "RSEnv seul : type du fichier")
-            verifier(page.inner_text("#info-fichier").startswith("RSEnv · "), "RSEnv seul : type absent de la ligne du fichier")
-            verifier(page.text_content("#titre-arbre") == "Arborescence du RSEnv", "RSEnv seul : titre de l'arborescence")
+                verifier(page.evaluate("Etat.modele.type_fichier") == "RSEnv", "RSEnv seul : type du fichier")
+                verifier(page.inner_text("#info-fichier").startswith("RSEnv · "), "RSEnv seul : type absent de la ligne du fichier")
+                verifier(page.text_content("#titre-arbre") == "Arborescence du RSEnv", "RSEnv seul : titre de l'arborescence")
 
         print("4. Messages d'erreur")
         msg = page.evaluate("REGLAGES.messages")
@@ -920,24 +984,25 @@ def main():
                 verifier(page.text_content("#titre-arbre") == "Arborescence", f"{nom} : titre de l'arborescence non réinitialisé")
             page.screenshot(path=str(DOSSIER_CAPTURES / "_erreur.png"))
 
-        # Capture en largeur téléphone
-        page.set_viewport_size({"width": 390, "height": 844})
-        page.set_input_files("#selecteur", str(rsee[0]))
-        page.wait_for_selector(".noeud")
-        page.locator(".noeud[data-type=batiment]").first.click()
-        page.screenshot(path=str(DOSSIER_CAPTURES / "_telephone.png"), full_page=True)
-        largeur = page.evaluate("document.documentElement.scrollWidth")
-        verifier(largeur <= 390, f"défilement horizontal en largeur téléphone ({largeur}px)")
-        # Une seule colonne sur téléphone, quel que soit l'onglet (le détail occupe toute la largeur)
-        for onglet in ("synthese", "informations", "indicateurs", "composants", "graphiques"):
-            page.click(f"[data-onglet={onglet}]")
-            largeur_detail = page.evaluate("document.getElementById('detail').getBoundingClientRect().width")
-            verifier(largeur_detail >= 300, f"onglet {onglet} : panneau de détail trop étroit sur téléphone ({largeur_detail:.0f}px)")
-        page.screenshot(path=str(DOSSIER_CAPTURES / "_telephone_graphiques_projet.png"), full_page=True)
-        page.locator(".noeud[data-type=batiment]").first.click()
-        page.screenshot(path=str(DOSSIER_CAPTURES / "_telephone_graphiques.png"), full_page=True)
-        largeur = page.evaluate("document.documentElement.scrollWidth")
-        verifier(largeur <= 390, f"défilement horizontal dans les graphiques sur téléphone ({largeur}px)")
+        if rsee:
+            # Capture en largeur téléphone
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.set_input_files("#selecteur", str(rsee[0]))
+            page.wait_for_selector(".noeud")
+            page.locator(".noeud[data-type=batiment]").first.click()
+            page.screenshot(path=str(DOSSIER_CAPTURES / "_telephone.png"), full_page=True)
+            largeur = page.evaluate("document.documentElement.scrollWidth")
+            verifier(largeur <= 390, f"défilement horizontal en largeur téléphone ({largeur}px)")
+            # Une seule colonne sur téléphone, quel que soit l'onglet (le détail occupe toute la largeur)
+            for onglet in ("synthese", "informations", "indicateurs", "composants", "graphiques"):
+                page.click(f"[data-onglet={onglet}]")
+                largeur_detail = page.evaluate("document.getElementById('detail').getBoundingClientRect().width")
+                verifier(largeur_detail >= 300, f"onglet {onglet} : panneau de détail trop étroit sur téléphone ({largeur_detail:.0f}px)")
+            page.screenshot(path=str(DOSSIER_CAPTURES / "_telephone_graphiques_projet.png"), full_page=True)
+            page.locator(".noeud[data-type=batiment]").first.click()
+            page.screenshot(path=str(DOSSIER_CAPTURES / "_telephone_graphiques.png"), full_page=True)
+            largeur = page.evaluate("document.documentElement.scrollWidth")
+            verifier(largeur <= 390, f"défilement horizontal dans les graphiques sur téléphone ({largeur}px)")
 
         verifier(not messages_console, "erreurs JavaScript : " + " | ".join(messages_console))
 

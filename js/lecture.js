@@ -591,8 +591,9 @@ const LectureRSEE = (() => {
       nb_logement: nombre(z, "nb_logement"),
       nb_composants: compter(enfant(z, "contributeur"), "donnees_composant"),
       nb_services: compter(enfant(z, "contributeur"), "donnees_service"),
-      refs_lots: Array.from(z.getElementsByTagName("lot")).map((l) => l.getAttribute("ref")),
-      refs_sous_lots: Array.from(z.getElementsByTagName("sous_lot")).map((l) => l.getAttribute("ref")),
+      // Référence absente : signalée par le contrôle de cohérence
+      refs_lots: Array.from(z.getElementsByTagName("lot")).map((l) => l.getAttribute("ref") ?? "sans référence"),
+      refs_sous_lots: Array.from(z.getElementsByTagName("sous_lot")).map((l) => l.getAttribute("ref") ?? "sans référence"),
       lignes: lireLignes(enfant(z, "contributeur"), { batiment: indexBatiment, zone: index, parcelle: null }),
     };
   }
@@ -754,5 +755,6 @@ const LectureRSEE = (() => {
     return { modele };
   }
 
-  return { decoder, estZip, controler, analyser };
+  // outils : navigation XML partagée avec js/enveloppe.js
+  return { decoder, estZip, controler, analyser, outils: { enfant, enfants, texte, nombre } };
 })();

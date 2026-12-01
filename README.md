@@ -2,7 +2,7 @@
 
 <img src="images/logo.svg" alt="Logo" width="120">
 
-[![Version](https://img.shields.io/badge/version-0.9.9-af1d29.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.20-af1d29.svg)](CHANGELOG.md)
 [![Licence](https://img.shields.io/github/license/Alliages/lecteur_RSEE.svg)](LICENSE)
 [![Tout en local](https://img.shields.io/badge/traitement-100%25%20local-brightgreen.svg)](#confidentialité)
 [![Page](https://img.shields.io/badge/page-en%20ligne-ff6800.svg)](https://alliages.github.io/lecteur_RSEE/)
@@ -252,6 +252,9 @@ Lancement :
 .\.venv\Scripts\Activate.ps1
 python tests\test_lecture.py
 ```
+
+Sans RSEE dans `tests/rsee/`, seuls les contrôles qui n'ont pas besoin de fichier réel tournent (tables,
+fonctions de calcul, RSEE synthétique, messages d'erreur, CSP).
 
 Pour chaque RSEE, le test compare le modèle lu par `js/lecture.js` dans le navigateur aux valeurs extraites
 indépendamment par `tests/reference.py`, vérifie l'affichage des cinq onglets, les messages d'erreur et la

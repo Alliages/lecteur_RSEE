@@ -1,5 +1,26 @@
 # CHANGELOG — lecteur_RSEE
 
+## 0.9.20 — 2026-12-01
+
+Corrections issues d'un audit du code : lecture plus sûre, doublons retirés, tests utilisables sans RSEE.
+
+- Erreur pendant la lecture d'un fichier (structure inattendue) : message « Le fichier n'a pas pu être
+  lu. » et page remise à zéro. Avant, l'ancien fichier restait affiché sous le nom du nouveau, sans
+  message.
+- Deux fichiers ouverts coup sur coup : le dernier ouvert reste affiché, même si le premier est plus
+  lent à lire (fichier OneDrive pas encore téléchargé, par exemple).
+- Lot ou sous-lot sans attribut `ref` : lu, et signalé « sans référence » par le contrôle du fichier
+  (il faisait échouer la lecture).
+- Lien vers l'outil Seuils : les noms de départements viennent de `js/departements.js` ; seul l'écart
+  propre à l'outil (2B, « Corse Haute-Corse ») reste dans `js/reglages_seuils.js` (96 lignes en moins).
+  Code du département ramené à deux caractères par une seule fonction, `cleDepartement`.
+- `js/enveloppe.js` reprend les outils de lecture XML de `js/lecture.js` au lieu de les recopier
+  (chargé après lui).
+- Tests : sans RSEE dans `tests/rsee/`, les contrôles qui n'en ont pas besoin tournent quand même. Nouveau
+  RSEE synthétique écrit dans le test : erreur de lecture, ouvertures rapprochées, sous-lot sans
+  référence ; contrôle du nom de département envoyé à l'outil Seuils et du badge de version du README.
+- README : badge de version à jour.
+
 ## 0.9.19 — 2026-11-30
 
 Type de donnée des fiches : codes corrigés quand le logiciel ne suit pas l'usage commun.

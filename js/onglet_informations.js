@@ -40,7 +40,7 @@ const OngletInformations = (() => {
   // code seul s'il n'est pas dans la table (outre-mer par exemple)
   function departement(code) {
     if (!code) return null;
-    const cle = /^\d$/.test(code) ? "0" + code : code;
+    const cle = cleDepartement(code);
     return DEPARTEMENTS[cle] ? `${cle} – ${DEPARTEMENTS[cle]}` : code;
   }
   const nombreOuNull = (n, unite, dec = 0) => (n === null || n === undefined ? null : `${formatNombre(n, dec)}${unite ? ESP + unite : ""}`);

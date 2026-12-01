@@ -119,9 +119,10 @@ const CalculSeuils = (() => {
     // Le bruit se lit à la modulation : l'exposition par baie surestime celle du groupe
     const bruitModule = (zone.modulation?.bbio || []).some((g) => g.O_Mbbruit);
     const oui = (v) => (v === null || v === undefined ? null : Number(v));
+    const dep = cleDepartement(loc.departement);
     const brut = {
       usage: libelleCode("usage", zone.usage) ? zone.usage : null,
-      dep: R.departements[String(loc.departement ?? "").replace(/^0+/, "")] ?? null,
+      dep: R.departements_outil[dep] ?? DEPARTEMENTS[dep] ?? null,
       alt: R.altitudes[loc.altitude] ?? null,
       sref: sref >= 1 ? sref : null,
       nl: logements >= 1 ? logements : null,
