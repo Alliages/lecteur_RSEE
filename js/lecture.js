@@ -205,6 +205,24 @@ const LectureRSEE = (() => {
     return res;
   }
 
+  // Description des groupes d'après les entrées du RSET, par index de zone (schéma de l'onglet Informations)
+  function groupesParZone(racine) {
+    const res = {};
+    const ouiNon = (g, balise) => (nombre(g, balise) === null ? null : nombre(g, balise) === 1);
+    for (const [index, { zone, element: g }] of Object.entries(groupesEntreeRSET(racine))) {
+      (res[zone] = res[zone] || []).push({
+        type: "groupe",
+        index,
+        nom: texte(g, "Name") || "Groupe " + index,
+        surface: nombre(g, "SHAB") || nombre(g, "SU") || null, // SHAB pour le logement, SU sinon
+        climatise: ouiNon(g, "Is_Climatise"),
+        categorie: texte(g, "Categorie_CE"),
+        reseau_chaleur: ouiNon(g, "Is_Reseau_Ch"),
+      });
+    }
+    return res;
+  }
+
   // Un enregistrement DH d'un groupe (sortie D), rattaché à une zone et un bâtiment.
   // Lu sur un groupe des entrées, qui n'a pas ces balises : toutes les valeurs sont null.
   function lireGroupeDH(g, batiment, zone, inconfort) {
@@ -722,6 +740,7 @@ const LectureRSEE = (() => {
     const envi = indicateursRSEnv(racine);
     const thermique = indicateursRSET(racine);
     const entreesSeuils = parametresSeuils(racine);
+    const groupesZones = groupesParZone(racine);
     const ascenseurs = ascenseursRSET(racine);
     // Indicateurs d'enveloppe (entrées du RSET), par bâtiment et par zone : js/enveloppe.js
     const enveloppe = EnveloppeRSET.lire(racine, REGLAGES.blocs.energie);
@@ -741,6 +760,7 @@ const LectureRSEE = (() => {
       if (!(b.index in thermique.batiments)) alertesIndicateurs.push(`Bâtiment ${b.index} : résultats Bbio / Cep absents du RSET.`);
       for (const z of b.zones) {
         z.informations = admin.zones[z.index] || {};
+        z.groupes = groupesZones[z.index] || [];
         z.coefficients = envi.coefficients[z.index] || { ic_construction: {}, ic_energie: {} };
         z.modulation = thermique.modulations[z.index] || { bbio: [], cep: [] };
         z.parametres_seuils = entreesSeuils[z.index] || {};

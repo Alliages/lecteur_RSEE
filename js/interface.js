@@ -9,7 +9,7 @@
 
 (() => {
   const {
-    ICONES, el, formatNombre, formatTaille, creer, pastilleIcone, pastilles, decrire,
+    ICONES, el, formatNombre, formatTaille, pluriel, creer, pastilleIcone, pastilles, decrire,
   } = Commun;
 
   // Sélection courante : onglet actif, nœud et parent affichés
@@ -23,6 +23,15 @@
 
   /* ---------- Arborescence ---------- */
 
+  // Nombre de groupes d'une zone : icône des groupes et nombre, en toutes lettres au survol et pour les lecteurs d'écran
+  function badgeGroupes(n) {
+    const badge = creer("span", "badge badge-groupes");
+    badge.innerHTML = ICONES.groupe; // SVG constant, jamais issu du fichier
+    badge.append(document.createTextNode(n), creer("span", "visuellement-cache", n > 1 ? " groupes" : " groupe"));
+    badge.title = pluriel(n, "groupe");
+    return badge;
+  }
+
   // Carte cliquable représentant un nœud
   function carteNoeud(noeud, parent, petit) {
     const d = decrire(noeud, parent);
@@ -31,7 +40,9 @@
     bouton.dataset.type = noeud.type; // repère du type de nœud (projet, batiment, zone, parcelle)
     bouton.append(pastilleIcone(noeud.type));
     const corps = creer("span");
-    corps.append(creer("span", "titre", d.titre), creer("span", "sous-titre", d.sous_titre), pastilles(d.badges));
+    const badges = pastilles(d.badges);
+    if (noeud.type === "zone" && noeud.groupes.length) badges.append(badgeGroupes(noeud.groupes.length));
+    corps.append(creer("span", "titre", d.titre), creer("span", "sous-titre", d.sous_titre), badges);
     bouton.append(corps);
     bouton.addEventListener("click", () => selectionner(noeud, parent, bouton));
     return bouton;

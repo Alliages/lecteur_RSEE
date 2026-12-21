@@ -19,6 +19,7 @@ const Commun = (() => {
     projet: trace('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
     batiment: trace('<path d="M4 21V5l8-3v19M12 8l8 3v10M3 21h18M7.5 8h1M7.5 12h1M7.5 16h1M15.5 13h1M15.5 17h1"/>'),
     zone: trace('<path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/>'),
+    groupe: trace('<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>'),
     parcelle: trace('<path d="M4 20c0-8 6-14 16-16-1 10-7 16-16 16z"/><path d="M4 20 13 11"/>'),
     surface: trace('<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h3M4 14h3M9 4v3M14 4v3"/>'),
     personnes: trace('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6 6 0 0 1 3.5 5.5"/>'),
@@ -37,7 +38,7 @@ const Commun = (() => {
   };
 
   // Couleur de pastille par type de nœud et pour les tuiles (cycle)
-  const FOND_NOEUD = { projet: "fond-corail", batiment: "fond-raisin", zone: "fond-acier", parcelle: "fond-or" };
+  const FOND_NOEUD = { projet: "fond-corail", batiment: "fond-raisin", zone: "fond-acier", groupe: "fond-or", parcelle: "fond-or" };
   const FONDS_TUILES = ["fond-or", "fond-corail", "fond-acier", "fond-raisin", "fond-orchidee"];
 
   // Espace insécable entre nombre et unité (pas de retour à la ligne entre les deux)

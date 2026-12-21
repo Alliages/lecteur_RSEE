@@ -470,13 +470,13 @@ const OngletIndicateurs = (() => {
   // Seuil d'un jalon affiché : « ≈ » devant un seuil estimé
   const texteSeuilJalon = (seuil, estime, d) => (seuil === null ? "–" : (estime ? "≈" + ESP : "") + formatNombre(seuil, d));
 
-  // Encadré expliquant l'estimation des seuils des jalons (le RSEE ne les donne pas)
+  // Encadré expliquant l'estimation des seuils des jalons (le RSEE ne les donne pas), replié par défaut
   function noteEstimation(estimation) {
     const ligne = REGLAGES_SEUILS.ic_construction_maxmoyen_jalons.find((l) => l.usage === estimation.usage);
     const serie = ligne ? " : " + ligne.valeurs.map((v) => (v === null ? "–" : formatNombre(v))).join(" → ") + ESP + UNITE_IC : "";
-    const note = creer("div", "note-encadree note-estimation");
+    const note = creer("details", "note-encadree note-estimation");
     note.append(
-      creer("p", "titre-estimation", "Seuils des jalons estimés : le RSEE ne les donne pas"),
+      creer("summary", null, "Seuils des jalons estimés : le RSEE ne les donne pas"),
       creer("p", null,
         `Calcul à partir du seuil du RSEE. L'Ic construction max moyen baisse à chaque jalon (usage « ${estimation.usage} »${serie}). ` +
         "Mi DED, Mi PV et, en logement collectif, Mi surf sont recalculés pour chaque jalon ; les autres modulations restent celles du RSEE" +

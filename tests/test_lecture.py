@@ -31,7 +31,8 @@ from urllib.parse import unquote
 
 from playwright.sync_api import sync_playwright
 
-from reference import ecarts_sref_reference, enveloppe_reference, graphiques_reference, indicateurs_reference, reference
+from reference import (ecarts_sref_reference, enveloppe_reference, graphiques_reference, groupes_zones_reference, indicateurs_reference,
+                       reference)
 
 # --- Réglages des tests ---
 RACINE = Path(__file__).resolve().parent.parent
@@ -718,6 +719,31 @@ def main():
 
                 # Onglet Informations : une vue sans erreur pour chaque type de nœud
                 page.click("[data-onglet=informations]")
+                # Arborescence : nombre de groupes sur chaque zone, et seulement là
+                badges_g = page.eval_on_selector_all(".noeud[data-type=zone]", "l => l.map(n => n.querySelector('.badge-groupes')?.textContent ?? null)")
+                nb_groupes = [len(z["groupes"]) for b in modele["batiments"] for z in b["zones"]]
+                verifier(badges_g == [f"{n} groupe{'s' if n > 1 else ''}" for n in nb_groupes], f"{chemin.name} : nombre de groupes {badges_g}")
+                verifier(page.locator(".badge-groupes").count() == len(nb_groupes), f"{chemin.name} : nombre de groupes hors des zones")
+                # Schéma de l'organisation : bâtiment > zone > groupe du RSET, sous les fiches
+                groupes_ref = groupes_zones_reference(ET.parse(chemin).getroot())
+                arbo_attendue = []
+                for b in modele["batiments"]:
+                    arbo_attendue.append([b["nom"], [[z["nom"], [g["nom"] for g in groupes_ref[z["index"]]]] for z in b["zones"]]])
+                    for z in b["zones"]:
+                        comparer(z["groupes"], groupes_ref[z["index"]], f"{chemin.name} : groupes de la zone {z['index']}")
+                for type_noeud, attendue in [("projet", arbo_attendue), ("batiment", arbo_attendue[:1]), ("zone", arbo_attendue[0][1][:1])]:
+                    page.locator(f".noeud[data-type={type_noeud}]").first.click()
+                    lue = page.evaluate("""() => {
+                        const lire = (ul) => [...ul.children].map((li) => {
+                            const nom = li.querySelector(".nom-niveau").textContent, sous = li.querySelector(":scope > ul");
+                            return sous ? [nom, lire(sous)] : nom; });
+                        return lire(document.querySelector(".schema")); }""")
+                    verifier(lue == attendue, f"{chemin.name}, {type_noeud} : schéma {lue}, attendu {attendue}")
+                    verifier(page.evaluate("document.getElementById('detail').lastElementChild.classList.contains('carte-organisation')"),
+                             f"{chemin.name}, {type_noeud} : schéma ailleurs que sous les fiches")
+                    verifier(page.locator(".carte-organisation > .note").count() == 0, f"{chemin.name}, {type_noeud} : note de groupe absent à tort")
+                page.locator(".noeud[data-type=batiment]").first.click()
+                page.locator(".carte-organisation").screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_organisation.png")))
                 # Bâtiment : logements pour le logement, occupants pour le reste, ascenseurs du RSET
                 for i, b in enumerate(modele["batiments"]):
                     page.locator(".noeud[data-type=batiment]").nth(i).click()
@@ -734,7 +760,7 @@ def main():
                     # Zones de logement : traversante ou non, d'après le RSET
                     for z in b["zones"]:
                         if z["logement"] and z["traversant"] is not None:
-                            verifier("Traversante" in infos, f"{chemin.name} zone {z['index']} : colonne Traversante absente")
+                            verifier(("Traversante" if z["traversant"] else "Non traversante") in infos, f"{chemin.name} zone {z['index']} : caractère traversant absent")
                 # Projet : dates au format long, département avec son nom
                 page.locator(".noeud[data-type=projet]").first.click()
                 infos = page.inner_text("#detail")
@@ -1029,6 +1055,11 @@ def main():
                 page.locator(".noeud[data-type=batiment]").first.click()
                 ind0 = page.evaluate("Etat.modele.batiments[0].indicateurs")
                 if page.evaluate("ind => EvaluationIndicateurs.niveauJalons(ind).estime", ind0):
+                    note = page.locator(".note-estimation")
+                    verifier(note.count() == 1 and not note.evaluate("d => d.open") and "relève le seuil" not in page.inner_text("#detail"),
+                             f"{estimables[0].name} : note d'estimation non repliée par défaut")
+                    note.locator("summary").click()
+                    verifier("relève le seuil" in note.inner_text(), f"{estimables[0].name} : note d'estimation vide une fois dépliée")
                     texte_e = page.inner_text("#detail")
                     verifier("Seuils des jalons estimés : le RSEE ne les donne pas" in texte_e and "Mi DED" in texte_e and "(estimation)" in texte_e,
                              f"{estimables[0].name} : estimation non signalée")
@@ -1113,6 +1144,9 @@ def main():
                     verifier(any(a.startswith("RSET seul") for a in m["alertes"]), f"{chemin.name} sans RSEnv : alerte RSET seul absente")
                     # Entrées et sorties du RSET concordent dans tous les RSEE de test : aucun rattachement à vérifier
                     verifier(not any("rattachés aux zones" in a for a in m["alertes"]), f"{chemin.name} sans RSEnv : alerte de rattachement inutile")
+                    page.click("[data-onglet=informations]")
+                    verifier(page.locator(".niveau-groupe").count() == sum(len(g) for g in groupes_zones_reference(racine_xml).values()),
+                             f"{chemin.name} sans RSEnv : groupes du schéma")
                     for onglet in ("synthese", "informations", "indicateurs", "composants", "graphiques"):
                         page.click(f"[data-onglet={onglet}]")
                         for k in range(page.locator(".noeud").count()):
@@ -1133,6 +1167,11 @@ def main():
                 verifier(page.evaluate("Etat.modele.type_fichier") == "RSEnv", "RSEnv seul : type du fichier")
                 verifier(page.inner_text("#info-fichier").startswith("RSEnv · "), "RSEnv seul : type absent de la ligne du fichier")
                 verifier(page.text_content("#titre-arbre") == "Arborescence du RSEnv", "RSEnv seul : titre de l'arborescence")
+                page.click("[data-onglet=informations]")
+                verifier(page.locator(".niveau-zone").count() > 0 and page.locator(".niveau-groupe").count() == 0
+                         and "Zone sans groupe" in page.inner_text(".carte-organisation"), "RSEnv seul : schéma sans groupe, avec sa note")
+                verifier(page.locator(".badge-groupes").count() == 0, "RSEnv seul : nombre de groupes affiché à tort")
+                page.click("[data-onglet=synthese]")
 
         print("4. Messages d'erreur")
         msg = page.evaluate("REGLAGES.messages")
@@ -1172,6 +1211,10 @@ def main():
             for onglet in ("synthese", "informations", "indicateurs", "composants", "graphiques"):
                 page.click(f"[data-onglet={onglet}]")
                 largeur_detail = page.evaluate("document.getElementById('detail').getBoundingClientRect().width")
+                if onglet == "informations":
+                    page.locator(".carte-organisation").screenshot(path=str(DOSSIER_CAPTURES / "_telephone_organisation.png"))
+                    largeur = page.evaluate("document.documentElement.scrollWidth")
+                    verifier(largeur <= 390, f"défilement horizontal du schéma sur téléphone ({largeur}px)")
                 verifier(largeur_detail >= 300, f"onglet {onglet} : panneau de détail trop étroit sur téléphone ({largeur_detail:.0f}px)")
             page.screenshot(path=str(DOSSIER_CAPTURES / "_telephone_graphiques_projet.png"), full_page=True)
             page.locator(".noeud[data-type=batiment]").first.click()

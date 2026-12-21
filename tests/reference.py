@@ -235,6 +235,18 @@ def statuts_reference(ind, groupes, jalon=None):
     return res
 
 
+def groupes_zones_reference(racine):
+    """Groupes décrits par les entrées du RSET, par index de zone."""
+    drapeau = lambda g, balise: None if texte(g, balise) is None else nombre(g, balise) == 1
+    return {texte(z, "Index"): [{
+        "index": texte(g, "Index"), "nom": texte(g, "Name"),
+        "surface": nombre(g, "SHAB") or nombre(g, "SU") or None,
+        "climatise": drapeau(g, "Is_Climatise"), "categorie": texte(g, "Categorie_CE"),
+        "reseau_chaleur": drapeau(g, "Is_Reseau_Ch"),
+    } for g in z.findall("Groupe_Collection/Groupe")]
+        for z in racine.findall("RSET/Entree_Projet/Batiment_Collection/Batiment/Zone_Collection/Zone")}
+
+
 def ecarts_sref_reference(racine, tolerance=0.01):
     """Index des zones dont la Sref diffère de plus de 1 % entre RSEnv et RSET (sorties D)."""
     sorties = {texte(z, "Index"): nombre(z, "O_SREF") for z in racine.iter("Sortie_Zone_D")}

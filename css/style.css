@@ -345,6 +345,10 @@ button { font: inherit; color: inherit; }
   font-weight: 700;
 }
 
+/* Nombre de groupes d'une zone, dans l'arborescence */
+.badge-groupes { display: inline-flex; align-items: center; gap: 5px; }
+.badge-groupes svg { width: 15px; height: 15px; }
+
 /* ---------- Panneau de détail ---------- */
 .carte {
   background: var(--carte);
@@ -516,9 +520,9 @@ button { font: inherit; color: inherit; }
 /* Seuils estimés : marches en pointillés, encadré d'explication au-dessus */
 .marche.estime, .marche.estime.atteint { border-style: dashed; }
 .note-estimation { margin: 14px 0 0; font-size: 14px; }
-.note-estimation p { margin: 0; }
-.note-estimation p + p { margin-top: 6px; }
-.note-estimation .titre-estimation { font-weight: 800; }
+.note-estimation p { margin-bottom: 0; }
+.note-estimation p { margin-top: 6px; }
+.note-estimation > summary { cursor: pointer; font-weight: 800; }
 .tableau-jalons .cellule-jalon { white-space: nowrap; }
 .tableau-jalons .cellule-jalon .statut { padding: 1px 8px; font-size: 12px; }
 .tableau-jalons .niveau-atteint { font-weight: 800; white-space: nowrap; }
@@ -640,6 +644,35 @@ button { font: inherit; color: inherit; }
 .groupe-cellule { max-width: 130px; white-space: normal; overflow-wrap: anywhere; }
 
 /* ---------- Onglet Informations ---------- */
+
+/* Schéma de l'organisation (bâtiment, zone, groupe) : mêmes traits que l'arborescence.
+   isolation : les traits passent sous les boîtes. Le coude vise la boîte, pas le milieu
+   de l'élément, qui contient aussi ses enfants. */
+.schema { isolation: isolate; }
+.schema ul { gap: 10px; margin-top: 12px; }
+.schema ul > li::before { height: 46px; }
+.schema ul > li:not(:last-child)::after { bottom: -10px; }
+.niveau {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--carte);
+  border: 2px solid var(--contour-doux);
+  border-radius: 14px;
+}
+.niveau > div { min-width: 0; }
+.niveau .pastille-icone { width: 38px; height: 38px; }
+.niveau .pastilles { gap: 6px; margin-top: 6px; }
+.niveau-batiment { background: var(--voile-orchidee); border-color: var(--raisin); }
+.niveau-zone { background: var(--voile-acier); border-color: var(--bleu-acier); }
+.niveau-batiment .badge, .niveau-zone .badge { background: var(--carte); }
+.nom-niveau { font-weight: 700; margin-right: 8px; overflow-wrap: anywhere; }
+.numero-niveau { font-size: 13px; color: var(--texte-doux); }
+.legende-niveaux { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; font-size: 13px; }
+.legende-niveaux > div { padding: 8px 12px; background: var(--voile-gris); border-radius: var(--rayon-petit); }
+.legende-niveaux dt { font-weight: 700; }
+.legende-niveaux dd { margin: 0; }
 
 /* Vue large (Composants) : colonne d'arborescence réduite */
 .colonnes.vue-large { grid-template-columns: minmax(250px, 3fr) 9fr; }
@@ -1131,6 +1164,7 @@ th[aria-sort="descending"] .tri::after { content: " ↓"; opacity: 1; }
   .composition { flex-direction: column; }
   .bloc-autres { margin-left: 0; }
   .cartes-macro { grid-template-columns: 1fr; }
+  .legende-niveaux { grid-template-columns: 1fr; }
 }
 
 /* ---------- Écran tactile ---------- */
@@ -1140,6 +1174,7 @@ th[aria-sort="descending"] .tri::after { content: " ↓"; opacity: 1; }
   .parametres summary,
   .donnees-graphique summary,
   .calcul-zone > summary,
+  .note-estimation > summary,
   .composition-batiment > summary { min-height: 44px; padding-block: 12px; }
   .tri, .bouton-export { min-height: 44px; }
 }

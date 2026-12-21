@@ -46,6 +46,7 @@ Seule liste de suivi du projet. Cocher au fil des versions et reporter dans CHAN
 - [x] Localisation : adresse, cadastre, zone climatique, altitude, zone sismique, sol
 - [x] Acteurs : MOA, MOE, BET énergie et environnement, bureau de contrôle
 - [x] Bâtiment / zone : usage, Sref, logements (occupants hors logement), type de construction, niveaux, ascenseurs, emprise, parkings, zone traversante
+- [x] Schéma de l'organisation du fichier : bâtiments, zones et groupes ; nombre de groupes de chaque zone dans l'arborescence (0.9.25)
 - [x] Dates au format long, département avec son nom, libellés des codes de localisation (stade, sismicité, géotechnique, pollution, altitude)
 - [x] Liens vers les fiches de la base INIES
 - [ ] Libellés à confirmer : stade d'avancement 3, nature géotechnique 2 et 12, altitude 2

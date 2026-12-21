@@ -1,5 +1,18 @@
 # CHANGELOG — lecteur_RSEE
 
+## 0.9.25 — 2026-12-21
+
+Schéma de l'organisation du fichier, groupes compris, et note d'estimation des jalons repliable.
+
+- Onglet Informations : schéma vertical bâtiment → zone → groupe sous les fiches, avec tous les bâtiments pour
+  le projet, sinon le bâtiment ou la zone choisi. Une légende rappelle ce que porte chaque niveau.
+- Groupes lus dans les entrées du RSET : surface, climatisé ou non, catégorie CE1 / CE2, réseau de chaleur, numéro
+  dans le fichier.
+- Remplace le tableau « Zones du bâtiment » ; la SHAB d'une zone se lit dans sa fiche.
+- RSEnv seul : le schéma s'arrête aux zones, avec une note.
+- Arborescence : icône et nombre de groupes sur chaque zone.
+- Indicateurs : la note « Seuils des jalons estimés » est repliée par défaut ; un clic l'ouvre.
+
 ## 0.9.24 — 2026-12-21
 
 DH : groupe nommé à chaque niveau, DH manquants et études différentes signalés.

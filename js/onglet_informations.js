@@ -1,13 +1,15 @@
 /* =====================================================================
    lecteur_RSEE — onglet Informations
-   Opération, localisation, acteurs, bâtiments, zones et parcelles.
+   Opération, localisation, acteurs, bâtiments, zones et parcelles ;
+   schéma de l'organisation du fichier (bâtiment, zone, groupe).
    ===================================================================== */
 
 "use strict";
 
 const OngletInformations = (() => {
   const {
-    ESP, UNITE_IC, el, nouvelOnglet, formatNombre, formatCoefficient, formatDate, creer, creerTableau, section, valeurCodee,
+    ESP, UNITE_IC, el, nouvelOnglet, formatNombre, formatCoefficient, formatDate, pluriel, texteTraversant,
+    creer, pastilleIcone, pastilles, valeurCodee,
   } = Commun;
 
   // Liste « libellé : valeur » ; une valeur peut être un texte ou un élément.
@@ -74,35 +76,73 @@ const OngletInformations = (() => {
     return carte;
   }
 
-  // Tableau des zones d'un bâtiment (usage, surfaces). Logements pour les zones de logement,
-  // occupants pour les autres ; les deux colonnes seulement dans un bâtiment mixte.
-  function tableauZones(batiment) {
-    const avecLogements = batiment.zones.some((z) => z.logement);
-    const avecOccupants = batiment.zones.some((z) => !z.logement);
-    const { enveloppe, tbody } = creerTableau("tableau", [
-      "Zone", "Usage", "Sref", "SHAB", ...(avecLogements ? ["Logements", "Traversante"] : []), ...(avecOccupants ? ["Occupants"] : []),
-    ]);
-    for (const z of batiment.zones) {
-      const tr = creer("tr");
-      tr.append(creer("th", null, z.nom));
-      const usage = creer("td");
-      const v = valeurCodee("usage", z.usage);
-      if (v) usage.append(v);
-      tr.append(
-        usage,
-        creer("td", "nombre", nombreOuNull(z.sref, "m²", 1) || "–"),
-        creer("td", "nombre", nombreOuNull(z.informations.shab, "m²", 1) || "–")
-      );
-      if (avecLogements) {
-        tr.append(
-          creer("td", "nombre", (z.logement && nombreOuNull(z.nb_logement, "")) || "–"),
-          creer("td", null, Commun.texteTraversant(z) ? (z.traversant ? "Oui" : "Non") : "–")
-        );
+  /* ---------- Schéma de l'organisation : bâtiment > zone > groupe ---------- */
+
+  // Ce que porte chaque niveau, rappelé au-dessus du schéma
+  const LEGENDE_NIVEAUX = [
+    ["Bâtiment", "Exigences Ic, Bbio et Cep"],
+    ["Zone", "Usage, traversant, composants"],
+    ["Groupe", "Climatisation, catégorie CE1 / CE2, DH"],
+  ];
+
+  // Badges d'un nœud du schéma ; les valeurs absentes ne sont pas affichées
+  function badgesNiveau(noeud) {
+    const surface = (n) => (n ? nombreOuNull(n, "m²", 1) : null);
+    switch (noeud.type) {
+      case "batiment":
+        return [surface(noeud.sref), pluriel(noeud.zones.length, "zone"), pluriel(noeud.zones.reduce((s, z) => s + z.groupes.length, 0), "groupe")];
+      case "zone": {
+        const personnes = noeud.logement ? [noeud.nb_logement, "logement"] : [noeud.n_occ, "occupant"];
+        return [
+          noeud.usage && (libelleCode("usage", noeud.usage) || "Usage code " + noeud.usage),
+          surface(noeud.sref), personnes[0] ? pluriel(...personnes) : null, texteTraversant(noeud),
+        ];
       }
-      if (avecOccupants) tr.append(creer("td", "nombre", (!z.logement && nombreOuNull(z.n_occ, "")) || "–"));
-      tbody.append(tr);
+      default:
+        return [
+          surface(noeud.surface),
+          noeud.climatise === null ? null : noeud.climatise ? "Climatisé" : "Non climatisé",
+          noeud.categorie === null ? null : "CE" + noeud.categorie,
+          noeud.reseau_chaleur ? "Réseau de chaleur" : null,
+        ];
     }
-    return enveloppe;
+  }
+
+  // Un nœud et ses enfants. Le numéro d'un groupe est précisé : son nom en contient souvent un autre.
+  function elementSchema(noeud) {
+    const li = creer("li");
+    const boite = creer("div", "niveau niveau-" + noeud.type);
+    const corps = creer("div");
+    const numero = { batiment: "Bâtiment ", zone: "Zone ", groupe: "Groupe n° " }[noeud.type] + noeud.index + (noeud.type === "groupe" ? " dans le fichier" : "");
+    corps.append(creer("span", "nom-niveau", noeud.nom), creer("span", "numero-niveau", numero), pastilles(badgesNiveau(noeud)));
+    boite.append(pastilleIcone(noeud.type), corps);
+    li.append(boite);
+    const enfants = noeud.zones || noeud.groupes || [];
+    if (enfants.length) {
+      const ul = creer("ul");
+      ul.append(...enfants.map(elementSchema));
+      li.append(ul);
+    }
+    return li;
+  }
+
+  // Carte du schéma, à partir des bâtiments du projet, d'un bâtiment ou d'une zone
+  function carteOrganisation(titre, noeuds) {
+    const carte = creer("article", "carte carte-infos carte-organisation");
+    const legende = creer("dl", "legende-niveaux");
+    for (const [niveau, contenu] of LEGENDE_NIVEAUX) {
+      const bloc = creer("div");
+      bloc.append(creer("dt", null, niveau), creer("dd", null, contenu));
+      legende.append(bloc);
+    }
+    const schema = creer("ul", "arbre schema");
+    schema.append(...noeuds.map(elementSchema));
+    carte.append(creer("h3", null, titre), legende, schema);
+    const zones = noeuds.flatMap((n) => n.zones || [n]);
+    if (zones.some((z) => z.groupes.length === 0)) {
+      carte.append(creer("p", "note", "Zone sans groupe : les groupes sont décrits dans les entrées du RSET, absentes de ce fichier pour cette zone."));
+    }
+    return carte;
   }
 
   function afficherInformations(noeud, parent) {
@@ -171,6 +211,7 @@ const OngletInformations = (() => {
           ["Version RSEnv", p.version_rsenv],
           ["Fichier", Etat.modele.fichier],
         ]));
+        if (Etat.modele.batiments.length) blocs.push(carteOrganisation("Organisation du fichier", Etat.modele.batiments));
         break;
       }
       case "batiment": {
@@ -204,7 +245,7 @@ const OngletInformations = (() => {
             ["Durée du chantier", nombreOuNull(noeud.duree_chantier, "mois")],
             ["Coordonnées GPS", gps],
           ], ...(gps ? [creer("p", "note", "Le lien des coordonnées GPS ouvre OpenStreetMap, un site externe, en lui transmettant ces coordonnées.")] : [])),
-          section("Zones du bâtiment", tableauZones(noeud))
+          carteOrganisation("Organisation du bâtiment", [noeud])
         );
         break;
       }
@@ -218,9 +259,10 @@ const OngletInformations = (() => {
             noeud.logement
               ? ["Nombre de logements", nombreOuNull(noeud.nb_logement, "")]
               : ["Occupants", nombreOuNull(noeud.n_occ, "")],
-            ...(Commun.texteTraversant(noeud) ? [["Zone traversante", noeud.traversant ? "Oui" : "Non"]] : []),
+            ...(texteTraversant(noeud) ? [["Zone traversante", noeud.traversant ? "Oui" : "Non"]] : []),
           ]),
-          carteCoefficients(noeud)
+          carteCoefficients(noeud),
+          carteOrganisation("Organisation de la zone", [noeud])
         );
         break;
       }
