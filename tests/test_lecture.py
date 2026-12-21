@@ -191,6 +191,17 @@ def rsee_dh(entrees, sorties, sref_rsenv=100, tic=False):
       <RSEnv><entree_projet><batiment><index>1</index><nom>Bât 1</nom><sref>200</sref>{zones}</batiment></entree_projet></RSEnv></projet>"""
 
 
+def lire_dh(page):
+    """Graphique des DH : valeurs des barres, abscisses des traits de seuil, lignes du tableau."""
+    return page.evaluate("""() => {
+        const carte = document.querySelector("[data-graphique=dh]"), g = carte.querySelector(".graphique");
+        return { barres: g.data ? Array.from(g.data[0].x) : null, positions: g.data ? Array.from(g.data[0].y) : null, couleurs: g.data ? Array.from(g.data[0].marker.color) : null, textes: g.data ? Array.from(g.data[0].text) : null,
+                 traits: g.data ? g.layout.shapes.filter(s => s.type === "line").map(s => s.x0) : null,
+                 lignes: [...carte.querySelectorAll("tbody tr")].map(r => [...r.children].map(c => c.textContent)),
+                 note: [...carte.querySelectorAll(".note")].map(n => n.textContent).join(" ") };
+    }""")
+
+
 def lancer_navigateur(p):
     try:
         return p.chromium.launch()
@@ -452,9 +463,13 @@ def main():
         # Affichage : zone et groupe nommés, groupes non renseignés, raison de l'absence de DH
         with tempfile.TemporaryDirectory() as tmp:
             attendus_dh = {
-                "tout renseigné": ("Zone B / G7 : 900 / 1 250 °C.h", "3 groupes, de 300 à 900 °C.h. Valeur retenue"),
-                "groupe des entrées sans DH": (None, "3 groupes, de 300 à 900 °C.h. Aucune valeur retenue"),
-                "RT2012": (None, "exprimé par la Tic"),
+                "tout renseigné": ("Zone B / G7 : 900 / 1 250 °C.h", "3 groupes, de 300 à 900 °C.h. Valeur retenue",
+                                   ([300, 400, 900], ["sous le seuil bas", "entre les deux seuils", "entre les deux seuils"])),
+                "groupe des entrées sans DH": (None, "3 groupes, de 300 à 900 °C.h. Aucune valeur retenue",
+                                               ([300, 900], ["sous le seuil bas", "entre les deux seuils", "non vérifiable"])),
+                "groupe sans DH, dépassement ailleurs": ("Zone B / G7 : 1 300 / 1 250 °C.h", "3 groupes, de 300 à 1 300 °C.h. Valeur retenue",
+                                                         ([300, 1300], ["sous le seuil bas", "au-dessus du seuil haut", "non vérifiable"])),
+                "RT2012": (None, "exprimé par la Tic", (None, [])),
             }
             for k, (nom, xml, *_) in enumerate(cas_dh):
                 if nom not in attendus_dh:
@@ -463,7 +478,7 @@ def main():
                 fichier.write_text(xml, encoding="utf-8")
                 page.set_input_files("#selecteur", str(fichier))
                 attendre(page, f"document.querySelector('.noeud[data-type=batiment]') && Etat.modele.fichier === '{fichier.name}'")
-                retenu, carte = attendus_dh[nom]
+                retenu, carte, graphique_dh = attendus_dh[nom]
                 lire = lambda sel: [re.sub(r"\s", " ", t) for t in page.eval_on_selector_all(sel, "l => l.map(x => x.textContent)")]
                 page.click("[data-onglet=synthese]")
                 verifier(lire(".groupe-ecart") == ([retenu] if retenu else []), f"DH, {nom} : groupe de la Synthèse {lire('.groupe-ecart')}")
@@ -475,6 +490,21 @@ def main():
                 page.locator(".noeud[data-type=zone]").first.click()
                 if nom != "RT2012":
                     verifier(lire(".nom-groupe") == ["G5", "G6"], f"DH, {nom} : groupes de la zone {lire('.nom-groupe')}")
+                # Graphique du HUB : dépassement marqué, groupe sans DH au tableau mais sans barre, raison de l'absence
+                page.locator(".noeud[data-type=batiment]").first.click()
+                page.click("[data-onglet=graphiques]")
+                attendre(page, "typeof Plotly !== 'undefined' && document.querySelector('[data-graphique=dh] .note')")
+                page.locator("[data-graphique=dh]").screenshot(path=str(DOSSIER_CAPTURES / f"_dh_{k}.png"))
+                lu_dh = lire_dh(page)
+                barres, situations = graphique_dh
+                verifier(lu_dh["barres"] == barres and [l[-1] for l in lu_dh["lignes"]] == situations, f"DH, {nom} : graphique {lu_dh}")
+                if "dépassement" in nom:
+                    verifier(lu_dh["couleurs"] == ["#FDB80B", "#A51C00"], f"DH, {nom} : couleurs {lu_dh['couleurs']}")
+                if barres is None:
+                    verifier("exprimé par la Tic" in lu_dh["note"], f"DH, {nom} : raison absente du graphique")
+                else:
+                    verifier(["✕" in t for t in lu_dh["textes"]] == [b > m for b, m in zip(barres, (1000, 1250))] if "dépassement" in nom
+                             else not any("✕" in t for t in lu_dh["textes"]), f"DH, {nom} : dépassement mal marqué {lu_dh['textes']}")
                 page.click("[data-onglet=synthese]")
 
         if rsee:
@@ -877,17 +907,34 @@ def main():
                 page.click("[data-onglet=graphiques]")
                 page.locator(".noeud[data-type=projet]").click()
                 attendre(page, "typeof Plotly !== 'undefined' && document.querySelector('.carte-graphique')")
-                nb_proj = 7 if len(modele["batiments"]) > 1 else 8  # un seul bâtiment : mêmes graphiques que sa vue
+                nb_proj = 8 if len(modele["batiments"]) > 1 else 9  # un seul bâtiment : mêmes graphiques que sa vue
                 verifier(page.locator(".carte-graphique").count() == nb_proj, f"{chemin.name} : graphiques du projet")
                 attendre(page, "document.querySelectorAll('.graphique.avec-trace .main-svg').length > 0")
+                # DH du projet : barres serrées dans un bâtiment, espace avant le bâtiment suivant
+                lu_dh = lire_dh(page)
+                pas_attendus = [p for k, b in enumerate(modele["batiments"]) for p in ([1.8] if k else []) + [1] * (len(b["indicateurs"]["groupes_dh"]) - 1)]
+                pas_lus = [round(b - a, 6) for a, b in zip(lu_dh["positions"], lu_dh["positions"][1:])]
+                verifier(pas_lus == pas_attendus, f"{chemin.name} : espacement des barres DH {pas_lus}, attendu {pas_attendus}")
                 page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_graphiques_projet.png")), full_page=True)
                 for i, b in enumerate(modele["batiments"]):
                     page.locator(".noeud[data-type=batiment]").nth(i).click()
-                    verifier(page.locator(".carte-graphique").count() == 8, f"{chemin.name} bâtiment {b['index']} : 8 graphiques attendus")
+                    verifier(page.locator(".carte-graphique").count() == 9, f"{chemin.name} bâtiment {b['index']} : 9 graphiques attendus")
                     verifier(page.locator(".graphique.avec-trace").count() >= 6, f"{chemin.name} bâtiment {b['index']} : graphiques tracés")
                     ordre = page.eval_on_selector_all(".carte-graphique", "c => c.map(x => x.dataset.graphique)")
-                    verifier(ordre == ["contributeurs", "lots", "ecarts", "sous_lots", "types", "natures", "stock", "enveloppe"],
+                    verifier(ordre == ["contributeurs", "lots", "ecarts", "dh", "sous_lots", "types", "natures", "stock", "enveloppe"],
                              f"{chemin.name} bâtiment {b['index']} : ordre des graphiques {ordre}")
+                    # DH : une barre par groupe, le seuil bas, et un trait par seuil haut (un seul s'il est commun)
+                    g_dh = b["indicateurs"]["groupes_dh"]
+                    lu_dh = lire_dh(page)
+                    hauts = [g["dh_max"] for g in g_dh]
+                    verifier(lu_dh["barres"] == [g["dh"] for g in g_dh], f"{chemin.name} bâtiment {b['index']} : barres DH {lu_dh['barres']}")
+                    verifier(lu_dh["traits"] == [350] + (hauts if len(set(hauts)) > 1 else hauts[:1]), f"{chemin.name} bâtiment {b['index']} : seuils DH {lu_dh['traits']}")
+                    verifier(len(lu_dh["lignes"]) == len(g_dh), f"{chemin.name} bâtiment {b['index']} : tableau DH")
+                    # Couleurs : jaune du HUB au moins chaud, orange foncé au plus chaud, une teinte par valeur de DH
+                    teintes = dict(zip([g["dh"] for g in g_dh], lu_dh["couleurs"]))
+                    attendu_t = {min(teintes): "#FDB80B", max(teintes): "#C25010"} if len(teintes) > 1 else {k: "#FDB80B" if k <= 350 else "#C25010" for k in teintes}
+                    verifier(all(teintes[k] == c for k, c in attendu_t.items()) and len(set(teintes.values())) == len(teintes),
+                             f"{chemin.name} bâtiment {b['index']} : couleurs DH {teintes}")
                     cadre = page.text_content("[data-graphique=contributeurs] .legende-cadre")
                     verifier(all(t in cadre for t in ("composants + chantier", "Composants", "Chantier", "Seuil Ic construction")),
                              f"{chemin.name} bâtiment {b['index']} : cadre de la légende incomplet ({cadre})")
@@ -923,7 +970,8 @@ def main():
                 champ_n.fill("10")
                 champ_n.dispatch_event("change")
                 page.locator(".noeud[data-type=zone]").first.click()
-                verifier(page.locator(".carte-graphique").count() == 8, f"{chemin.name} : graphiques de la zone")
+                verifier(page.locator(".carte-graphique").count() == 9, f"{chemin.name} : graphiques de la zone")
+                verifier(lire_dh(page)["barres"] == [g["dh"] for g in page.evaluate("Etat.modele.batiments[0].zones[0].indicateurs.groupes_dh")], f"{chemin.name} : DH de la zone")
                 page.locator(".noeud[data-type=parcelle]").first.click()
                 verifier(page.locator(".carte-graphique").count() == 0, f"{chemin.name} : pas de graphique pour la parcelle")
                 page.click("[data-onglet=synthese]")

@@ -1,5 +1,17 @@
 # CHANGELOG — lecteur_RSEE
 
+## 0.9.26 — 2026-12-21
+
+Graphiques du HUB : confort d'été, DH par groupe.
+
+- Une barre horizontale par groupe, face au seuil bas (350 °C.h) et au seuil haut (DH max du groupe), après les
+  écarts aux seuils. Couleur selon la chaleur dans chaque bâtiment : du jaune du logo HUB (groupe le moins
+  chaud) à l'orange foncé (le plus chaud) ; rouge foncé et ✕ en cas de dépassement.
+- Projet : les groupes d'un même bâtiment sont resserrés sous son nom, avec un espace avant le bâtiment suivant.
+- Seuil haut commun : un trait sur toute la hauteur. Seuils différents : un trait et sa valeur par groupe.
+- Tableau de données avec l'écart au seuil haut et la situation de chaque groupe ; export PNG et CSV.
+- DH absent (RT2012 par exemple) : la raison remplace le graphique.
+
 ## 0.9.25 — 2026-12-21
 
 Schéma de l'organisation du fichier, groupes compris, et note d'estimation des jalons repliable.

@@ -40,6 +40,8 @@ const REGLAGES_GRAPHIQUES = {
     types: { hauteur: 500, marges: { l: 70, r: 20, t: 40, b: 50 } },
     natures: { minimum: 460, base: 260, ligne: 34, marges: { l: 10, r: 70, t: 40, b: 60 } },
     ecarts: { hauteur: 420, marges: { l: 10, r: 30, t: 40, b: 50 } },
+    // ligne : hauteur d'un groupe ; bloc : place du nom d'un bâtiment, en nombre de lignes
+    dh: { ligne: 50, ligne_etroite: 58, bloc: 0.8, ligne_entete: 20, marges: { l: 270, r: 24, t: 44, b: 36 }, marge_gauche_etroite: 12 },
     stock: { base: 230, ligne: 44, marges: { l: 10, r: 30, t: 76, b: 50 } },
     enveloppe: { base: 90, ligne: 46, ligne_etroite: 58, legende: 40, marges: { l: 10, r: 20, t: 40, b: 30 } },
   },
@@ -182,6 +184,17 @@ const REGLAGES_GRAPHIQUES = {
     // Bornes de la réglette (1 = performant, 2 = moyen, 3 = faible) ; au-delà, le point est posé au bord
     position_min: 0.2,
     position_max: 3.8,
+  },
+
+  // DH par groupe : dans chaque bâtiment, dégradé du moins chaud (jaune du logo HUB) au plus chaud.
+  // Groupe seul : jaune jusqu'au seuil bas (REGLAGES.dh_seuil_bas), orange au-delà
+  dh: {
+    couleur_moins_chaud: "#FDB80B",
+    couleur_plus_chaud: "#C25010",
+    couleur_depasse: "#A51C00", // au-dessus du DH max
+    couleur_absent: "#AAAAB2",  // DH non renseigné
+    couleur_seuil_bas: "#2A7F3E",
+    couleur_seuil_haut: "#C62828",
   },
 
   // StockC : repères du label bâtiment biosourcé

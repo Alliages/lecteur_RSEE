@@ -76,7 +76,7 @@ Seule liste de suivi du projet. Cocher au fil des versions et reporter dans CHAN
 ### Graphiques
 Modèles : graphiques 2 à 8 (Gx ci-dessous), transposés à un seul bâtiment.
 Onglet « Graphiques du HUB » : une barre pour un bâtiment ou une zone, une barre par bâtiment pour le projet, pas de graphique pour la parcelle.
-Ordre : contributeurs, lots, écarts aux seuils, sous-lots, types de fiches, nature des fiches, StockC.
+Ordre : contributeurs, lots, écarts aux seuils, DH, sous-lots, types de fiches, nature des fiches, StockC.
 Écartés à la demande : secteurs par contributeur, répartition par étape du cycle de vie.
 - [x] Onglet Synthèse : graphique horizontal d'écart aux seuils en tête, avec logos (marge < 10 %, gros avertissement si marge < 5 %, non conforme au-dessus du seuil)
 - [x] Sous-lots les plus impactants (top N réglable, bâtiment ou zone) : le RSEE ne donne pas d'impact par fiche
@@ -85,6 +85,7 @@ Ordre : contributeurs, lots, écarts aux seuils, sous-lots, types de fiches, nat
 - [x] Nombre de fiches par type : FDES, fiches configurées, PEP, DED, autres (G5)
 - [x] Nature des fiches par lot en % (FDES, FDES configurée, fiche configurée, PEP, DED, forfaitaire, autres) et part FDES / PEP face à DED + forfaitaire par macro-lot (G6)
 - [x] Écart aux 6 seuils réglementaires en % : Bbio, Cep, Cep,nr, DH, Ic construction, Ic énergie (G7, lien avec la synthèse conforme / non conforme)
+- [x] DH par groupe face au seuil bas (350 °C.h) et au seuil haut (DH max) (0.9.26)
 - [x] StockC face aux niveaux du label bâtiment biosourcé (15, 25, 45 kg C/m²) (G8)
 - [x] Logo du HUB en haut à droite de chaque graphique, titres et « Voir les données » en noir, tableau de données en jaune HUB
 - [x] Enveloppe face aux logements de référence : indicateurs lus dans les entrées du RSET (baies, parois, ponts thermiques, air, inertie, forme), situés entre les niveaux performant / moyen / faible de l'explorateur Bbio / DH (0.9.12)

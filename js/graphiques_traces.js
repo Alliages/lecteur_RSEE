@@ -1,7 +1,7 @@
 /* =====================================================================
    lecteur_RSEE — tracé des graphiques (Plotly)
-   Trace les graphiques 2 à 8, et l'enveloppe face aux logements de
-   référence, pour un seul bâtiment :
+   Trace les graphiques 2 à 8, les DH par groupe et l'enveloppe face aux
+   logements de référence, pour un seul bâtiment :
    une barre pour un bâtiment ou une zone, une barre par bâtiment pour le
    projet. Chaque fonction renvoie { traces, layout, tableau, notes } ou
    { message } si le graphique n'a pas de sens pour cette vue ; sans
@@ -514,6 +514,151 @@ const TracesGraphiques = (() => {
     };
   }
 
+  /* ---------- Confort d'été : DH par groupe ---------- */
+
+  const depasseDH = (g) => g.dh !== null && g.dh_max !== null && g.dh > g.dh_max;
+
+  // Couleur de chaque groupe d'un bâtiment, et du texte écrit dessus : dégradé selon le rang du DH
+  function couleursDH(groupes) {
+    const { couleur_moins_chaud, couleur_plus_chaud, couleur_depasse, couleur_absent } = R.dh;
+    const rangs = Array.from(new Set(groupes.filter((g) => g.dh !== null && !depasseDH(g)).map((g) => g.dh))).sort((a, b) => a - b);
+    const canal = (c, k) => parseInt(c.slice(1 + 2 * k, 3 + 2 * k), 16);
+    const melange = (p) => "#" + [0, 1, 2].map((k) => Math.round(canal(couleur_moins_chaud, k) * (1 - p) + canal(couleur_plus_chaud, k) * p)
+      .toString(16).padStart(2, "0")).join("").toUpperCase();
+    return groupes.map((g) => {
+      if (g.dh === null) return { couleur: couleur_absent, texte: R.couleur_texte };
+      if (depasseDH(g)) return { couleur: couleur_depasse, texte: K.blanc };
+      const part = rangs.length > 1 ? rangs.indexOf(g.dh) / (rangs.length - 1) : Number(g.dh > REGLAGES.dh_seuil_bas);
+      return { couleur: melange(part), texte: part > 0.8 ? K.blanc : K.noir };
+    });
+  }
+
+  // Une barre par groupe (le DH est enregistré par groupe, jamais par zone), face au seuil bas et au
+  // DH max du groupe. DH max commun : un seul trait sur toute la hauteur ; sinon un trait par groupe.
+  function degresHeures(entites, contexte, largeur) {
+    const { couleur_seuil_bas, couleur_seuil_haut } = R.dh;
+    const bas = REGLAGES.dh_seuil_bas;
+    const etroit = largeur < LARGEUR_ETROITE;
+    const plusieurs = entites.length > 1;
+    // Position de chaque barre : serrées dans un bâtiment, un espace avant le bâtiment suivant (projet)
+    let suivante = 0;
+    const blocs = []; // nom et position de chaque bâtiment du projet
+    const lignes = entites.flatMap((e) => {
+      const couleurs = couleursDH(e.groupes_dh);
+      if (plusieurs && couleurs.length) {
+        blocs.push({ nom: propre(e.nom), y: suivante + D.dh.bloc / 2 - 0.5 });
+        suivante += D.dh.bloc;
+      }
+      return e.groupes_dh.map((g, rang) => ({
+        ...g, depasse: depasseDH(g), nom: propre(g.nom), y: suivante++, premiere: rang === 0,
+        lieux: [plusieurs ? e.nom : null, g.nom_zone].filter(Boolean).map(propre),
+        couleur: couleurs[rang],
+        ecart: g.dh !== null && g.dh_max ? (g.dh - g.dh_max) / g.dh_max * 100 : null,
+      }));
+    });
+    if (!lignes.some((l) => l.dh !== null)) return { message: contexte.dh_absent || "Aucun DH renseigné dans le RSET." };
+
+    const situation = (l) => {
+      if (l.dh === null || l.dh_max === null) return "non vérifiable";
+      return l.depasse ? "au-dessus du seuil haut" : l.dh > bas ? "entre les deux seuils" : "sous le seuil bas";
+    };
+    const valeur = (n) => (n === null ? "–" : nombre(n));
+    const renseignees = lignes.filter((l) => l.dh !== null);
+    const traces = [{
+      type: "bar", orientation: "h", width: etroit ? 0.46 : 0.72,
+      y: renseignees.map((l) => l.y), x: renseignees.map((l) => l.dh),
+      marker: { color: renseignees.map((l) => l.couleur.couleur), cornerradius: 4 },
+      text: renseignees.map((l) => `<b>${l.depasse ? "✕ " : ""}${nombre(l.dh)} DH</b>`),
+      // Étiquette dans la barre si elle y tient, sinon à sa droite
+      textposition: "auto", insidetextanchor: "end", textangle: 0, constraintext: "none", cliponaxis: false,
+      insidetextfont: { size: 15, color: renseignees.map((l) => l.couleur.texte) },
+      outsidetextfont: { size: 15, color: R.couleur_texte },
+      customdata: renseignees.map((l) => `${[...l.lieux, l.nom].join("<br>")}<br>DH : ${valeur(l.dh)} °C.h, seuil haut : ${valeur(l.dh_max)} °C.h<br><b>${situation(l)}</b>`),
+      hovertemplate: "%{customdata}<extra></extra>",
+    }];
+
+    const hauts = Array.from(new Set(lignes.map((l) => l.dh_max).filter((v) => v !== null))).sort((a, b) => a - b);
+    const xMax = Math.max(bas, ...hauts, ...renseignees.map((l) => l.dh)) * 1.02;
+    const trait = (couleur, options) => ({ type: "line", line: { color: couleur, width: 3, dash: "dash" }, ...options });
+    const shapes = [trait(couleur_seuil_bas, { layer: "below", x0: bas, x1: bas, yref: "paper", y0: 0, y1: 1 })];
+    if (hauts.length === 1) shapes.push(trait(couleur_seuil_haut, { x0: hauts[0], x1: hauts[0], yref: "paper", y0: 0, y1: 1 }));
+    else lignes.forEach((l) => l.dh_max !== null && shapes.push(trait(couleur_seuil_haut, { x0: l.dh_max, x1: l.dh_max, y0: l.y - 0.45, y1: l.y + 0.45 })));
+
+    // Seuils nommés en tête ; le seuil haut monte d'une ligne s'il touche le seuil bas
+    const marges = { ...D.dh.marges, l: etroit ? D.dh.marge_gauche_etroite : D.dh.marges.l };
+    const suffixe = etroit ? "" : " RE2020";
+    const taille = etroit ? 12 : 14;
+    const entete = (x, texte, couleur, xanchor, decalage) => ({
+      x, xanchor, y: 1, yref: "paper", yanchor: "bottom", yshift: 6 + decalage, showarrow: false,
+      text: `<b>${texte}</b>`, font: { size: taille, color: couleur },
+    });
+    const texteBas = `${nombre(bas)} · seuil bas${suffixe}`;
+    const annotations = [entete(bas, texteBas, couleur_seuil_bas, etroit ? "left" : "center", 0)];
+    if (hauts.length) {
+      const texteHaut = `${hauts.length > 1 ? nombre(hauts[0]) + " à " : ""}${nombre(hauts.at(-1))} · seuil haut${suffixe}`;
+      const largeurTexte = (t) => t.length * taille * 0.6; // estimation, en px
+      const ecartSeuils = ((hauts.at(-1) - bas) / xMax) * (largeur - marges.l - marges.r);
+      const decalage = ecartSeuils < largeurTexte(texteHaut) + largeurTexte(texteBas) / (etroit ? 1 : 2) + 8 ? D.dh.ligne_entete : 0;
+      marges.t += decalage;
+      annotations.push(entete(hauts.at(-1), texteHaut, couleur_seuil_haut, "right", decalage));
+    }
+    // Nom de chaque bâtiment du projet, au-dessus de ses groupes
+    for (const b of blocs) {
+      annotations.push({
+        x: 0, xref: "paper", xanchor: "left", xshift: etroit ? 0 : 6 - marges.l, y: b.y, yanchor: "middle", showarrow: false,
+        text: `<b>${court(b.nom, 40)}</b>`, font: { size: etroit ? 14 : 16, color: K.noir }, bgcolor: K.fond_etiquette, borderpad: 0,
+      });
+    }
+    // Nom du groupe et de sa zone, à gauche de la barre avec un repère de couleur ; au-dessus sur écran étroit
+    const gauche = marges.l;
+    lignes.forEach((l, k) => {
+      if (!etroit) {
+        shapes.push({
+          type: "rect", xref: "paper", xsizemode: "pixel", xanchor: 0, x0: 6 - gauche, x1: 15 - gauche, y0: l.y - 0.36, y1: l.y + 0.36,
+          fillcolor: l.couleur.couleur, line: { width: 0 },
+        });
+      }
+      const nom = court(l.nom, etroit ? 28 : 27);
+      const detail = l.nom_zone ? [`<span style="font-size:${etroit ? 11 : 12}px;color:${K.gris_note}">${court(propre(l.nom_zone), etroit ? 50 - nom.length : 38)}</span>`] : [];
+      annotations.push({
+        x: 0, xref: "paper", xanchor: "left", xshift: etroit ? 0 : 26 - gauche, align: "left", showarrow: false,
+        y: etroit ? l.y - 0.24 : l.y, yanchor: etroit ? "bottom" : "middle",
+        text: [`<b>${nom}</b>`, ...detail].join(etroit ? " " : "<br>"), font: { size: etroit ? 12 : 15, color: R.couleur_texte },
+        ...(etroit ? { bgcolor: K.fond_etiquette, borderpad: 0 } : {}), // lisible par-dessus le trait du seuil bas
+      });
+      if (l.dh === null) annotations.push({ x: 0, xanchor: "left", xshift: 6, y: l.y, showarrow: false, text: "DH non renseigné", font: { size: 13, color: K.gris_note } });
+      // Seuils hauts différents : valeur en haut du trait, une fois par suite de groupes qui ont le même
+      if (hauts.length > 1 && l.dh_max !== null && !etroit && (l.premiere || l.dh_max !== lignes[k - 1].dh_max)) {
+        annotations.push({
+          x: l.dh_max, xanchor: "right", xshift: -5, y: l.y - 0.32, yanchor: "middle", showarrow: false,
+          text: nombre(l.dh_max), font: { size: 12, color: couleur_seuil_haut },
+        });
+      }
+    });
+
+    const avecLieu = lignes.some((l) => l.lieux.length);
+    const notes = [
+      `Le DH (degrés-heures d'inconfort) est enregistré par groupe dans le RSET. Seuil haut\u00a0: DH max du groupe, à ne pas dépasser. Seuil bas\u00a0: ${nombre(bas)}\u00a0°C.h ; entre les deux, l'exigence est respectée, mais le RSET signale un inconfort.`,
+      `Couleur\u00a0: dans chaque bâtiment, du jaune (groupe le moins chaud) à l'orange foncé (le plus chaud). Groupe seul\u00a0: jaune jusqu'à ${nombre(bas)}, orange au-delà. Rouge foncé et ✕\u00a0: au-dessus du seuil haut.`,
+    ];
+    if (hauts.length > 1) notes.push("Le seuil haut change d'un groupe à l'autre : chaque barre se compare à son propre trait.");
+    return {
+      traces,
+      layout: miseEnPage({
+        height: marges.t + marges.b + (etroit ? D.dh.ligne_etroite : D.dh.ligne) * suivante,
+        margin: marges,
+        showlegend: false, shapes, annotations,
+        xaxis: { range: [0, xMax], gridcolor: R.couleur_grille, gridwidth: 2, zeroline: false, fixedrange: true, nticks: etroit ? 5 : 8, tickformat: ",d" },
+        yaxis: { range: [suivante - 0.5, -0.5], showticklabels: false, showgrid: false, zeroline: false, fixedrange: true },
+      }),
+      tableau: {
+        colonnes: ["Groupe", ...(avecLieu ? [plusieurs ? "Bâtiment · zone" : "Zone"] : []), "DH (°C.h)", "Seuil haut (°C.h)", "Écart au seuil haut", "Situation"],
+        lignes: lignes.map((l) => [l.nom, ...(avecLieu ? [l.lieux.join(" · ") || "–"] : []), valeur(l.dh), valeur(l.dh_max), l.ecart === null ? "–" : `${signe(l.ecart)} %`, situation(l)]),
+      },
+      notes,
+    };
+  }
+
   /* ---------- Enveloppe face aux logements de référence ---------- */
 
   // Une réglette par indicateur classable : fond par niveau (bon, plutôt bon, plutôt faible,
@@ -680,6 +825,7 @@ const TracesGraphiques = (() => {
       { id: "contributeurs", titre: "Répartition de l'impact carbone par contributeur", sous_titre: R.unite_ic, parametres: saisiesEnergie, construire: avec(contributeurs) },
       { id: "lots", titre: "Impact carbone des matériaux : Ic composants par lot", sous_titre: R.unite_ic, construire: avec(lots) },
       { id: "ecarts", titre: "Écart aux seuils réglementaires", sous_titre: "Bbio, Cep, Cep,nr, DH, Ic construction, Ic énergie", construire: avec(ecarts) },
+      { id: "dh", titre: "Confort d'été : DH par groupe", sous_titre: "Degrés-heures, seuils RE2020", construire: avec(degresHeures) },
       { id: "types", titre: "Nombre de fiches par type", construire: avec(typesFiches) },
       { id: "natures", titre: "Nature des fiches par lot", sous_titre: "% du nombre de fiches", construire: avec(naturesFiches) },
       { id: "stock", titre: "Stock de carbone face au label bâtiment biosourcé", construire: avec(stockC) },
@@ -692,7 +838,7 @@ const TracesGraphiques = (() => {
 
     // Graphiques propres à un bâtiment ou une zone
     if (entites.length === 1) {
-      graphiques.splice(3, 0, {
+      graphiques.splice(4, 0, {
         id: "sous_lots", titre: "Sous-lots les plus impactants", sous_titre: R.unite_ic,
         parametres: [{
           libelle: "Nombre de postes affichés", valeur: etat.top_n, min: R.top_n_min, max: R.top_n_max, pas: 1,

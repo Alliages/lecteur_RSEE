@@ -37,6 +37,10 @@ const OngletGraphiques = (() => {
       cle, nom: noeud.nom, indicateurs: noeud.indicateurs, impacts_lots: noeud.impacts_lots,
       lignes: lignes.filter((l) => l.contributeur === "composant"),
       enveloppe: noeud.enveloppe || null,
+      // Groupes DH, avec le nom de leur zone si le bâtiment en a plusieurs
+      groupes_dh: noeud.indicateurs.groupes_dh.map((g) => ({
+        ...g, nom_zone: noeud.type === "batiment" && noeud.zones.length > 1 ? noeud.zones.find((z) => z.index === g.zone)?.nom ?? null : null,
+      })),
       logement: noeud.type === "zone" ? noeud.logement : noeud.zones.length > 0 && noeud.zones.every((z) => z.logement),
     };
   }
@@ -241,7 +245,7 @@ const OngletGraphiques = (() => {
       }
       if (vue !== vueCourante) return;
     }
-    const contexte = { etat: etatGraphiques, type: noeud.type };
+    const contexte = { etat: etatGraphiques, type: noeud.type, dh_absent: Etat.modele.dh_absent };
     const exportation = {
       fichier: Etat.modele.fichier,
       vue: noeud.type === "projet" ? `Projet ${Etat.modele.projet.nom}` : noeud.nom,
