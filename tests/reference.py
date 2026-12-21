@@ -127,36 +127,55 @@ MAXMOYEN_SERIES = [(640, 530, 475, 415), (740, 650, 580, 490), (980, 810, 710, 6
                    (None, 800, 670, 540), (None, 1050, 900, 750), (None, 880, 760, 620), (None, 1120, 950, 780),
                    (None, 840, 695, 550), (None, 900, 760, 620)]
 PRODUIT_IC = ("micombles", "misurf", "misurf_moy", "misurf_tot")
+# Ic DED au-delà duquel Mi DED s'applique, par série de max moyens (usages qui ont un seuil RE2022)
+SEUIL_DED = {MAXMOYEN_SERIES[0]: 370, MAXMOYEN_SERIES[1]: 250, MAXMOYEN_SERIES[2]: 275, MAXMOYEN_SERIES[3]: 300}
 
 
-def estimation_zone_reference(seuil, coefs, usage):
-    """Seuils estimés {année: seuil} d'une zone : seul le max moyen change, autres modulations fixes."""
-    if not seuil or seuil <= 0:
+def estimation_zone_reference(zone, usage, sref_usage, logements_usage, ic_lot13):
+    """Seuils estimés {année: seuil} d'une zone : max moyen, Mi DED, Mi PV et Mi surf (logement collectif)
+    de chaque jalon, écrits à partir de l'annexe R. 172-4. Seulement si le RSEE donne le seuil RE2022 :
+    les autres départs sont contrôlés sur des cas chiffrés (tests/test_lecture.py, 2 septies bis)."""
+    seuil, ded = zone["indicateurs"].get("ic_construction_max"), zone["indicateurs"].get("ic_ded")
+    coefs = zone["coefficients"]["ic_construction"]
+    if not seuil or seuil <= 0 or ded is None:
         return None
     moyen = coefs.get("ic_construction_maxmoyen") or None
     serie = MAXMOYEN_CODES.get(usage)
-    if serie is not None and moyen is not None and moyen not in serie:
-        serie = None
-    if serie is None:
-        if moyen is None:
+    if serie is None or (moyen is not None and moyen != serie[0]):
+        serie = next((x for x in MAXMOYEN_SERIES if moyen and x[0] == moyen), None)
+        if serie is None:
             return None
-        trouvees = [x for x in MAXMOYEN_SERIES if moyen in x]
-        if any(x[0] == moyen for x in trouvees):
-            trouvees = [x for x in trouvees if x[0] == moyen]
-        if len(set(trouvees)) != 1:
-            return None
-        serie = trouvees[0]
-    m = moyen if moyen is not None else serie[0]
     k = 1 + sum(coefs.get(c) or 0 for c in PRODUIT_IC)
-    return {a: (None if v is None else seuil - (m - v) * k) for a, v in zip(JALONS, serie)}
+    fixe = seuil - serie[0] * k - (coefs.get("mided") or 0) - (coefs.get("mipv") or 0)  # Mi géo, infra, VRD
+    pv = coefs.get("mipv") or max(0, ic_lot13 - 20)
+    if not coefs.get("mipv"):  # depuis RE2025, l'Ic DED ne compte plus le lot 13
+        ded -= zone["impacts_lots"].get("13", {}).get("ic_ded") or 0
+    surf_moy = 0
+    if serie == MAXMOYEN_CODES["2"]:
+        if sref_usage <= 1300:
+            k += (-0.104 + 0.8 * sref_usage / 10000) - (-0.169 + 1.3 * sref_usage / 10000)
+        if logements_usage and sref_usage / logements_usage <= 40:
+            surf_moy = 100 - 2.5 * sref_usage / logements_usage
+    penalite = 0.3 * max(0, ded - SEUIL_DED[serie])
+    return {2022: seuil,
+            2025: serie[1] * k + surf_moy + fixe + pv,
+            2028: serie[2] * k + surf_moy + fixe + pv - penalite,
+            2031: serie[3] * k + surf_moy + fixe + pv - penalite}
 
 
 def estimations_reference(racine, batiments):
     """Pose ic_construction_max_estime (seuils seulement) sur les bâtiments et zones sans seuils de jalons."""
     usages = {texte(z, "index"): texte(z, "usage") for z in racine.findall("RSEnv/entree_projet/batiment/zone")}
+    # Impact du lot 13 par zone : ic, ou somme des phases quand le logiciel écrit 0
+    lots13 = {texte(z, "index"): nombre(l, "ic") or phases_ic(l) or 0
+              for z in racine.findall("RSEnv/sortie_projet/batiment/zone")
+              for l in z.findall("contributeur/composant/lot") if l.get("ref") == "13"}
     for b in batiments:
-        est = [estimation_zone_reference(z["indicateurs"].get("ic_construction_max"),
-                                         z["coefficients"]["ic_construction"], usages.get(z["index"])) for z in b["zones"]]
+        est = []
+        for z in b["zones"]:
+            meme = [x for x in b["zones"] if usages.get(x["index"]) == usages.get(z["index"])]
+            est.append(estimation_zone_reference(z, usages.get(z["index"]), sum(x["sref"] or 0 for x in meme),
+                                                 sum(x["nb_logement"] or 0 for x in meme), lots13.get(z["index"], 0)))
         for z, e in zip(b["zones"], est):
             if e and not z["indicateurs"].get("ic_construction_max_2025"):
                 z["indicateurs"]["_estime"] = e

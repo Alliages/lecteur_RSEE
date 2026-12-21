@@ -155,10 +155,11 @@ const CalculSeuils = (() => {
 
   /* ---------- Estimation simplifiée des seuils Ic construction par jalon ---------- */
 
-  // Quand le RSEE ne donne pas les seuils des jalons : seul l'Ic construction max moyen change
-  // (tableau de l'arrêté), toutes les autres modulations restent celles du RSEE :
-  //   seuil du jalon = seuil du RSEE − (max moyen du RSEE − max moyen du jalon) × (1 + termes du produit)
-  // Mi DED, qui change avec le jalon, n'est pas recalculé (seuil surestimé quand il baisse).
+  // Quand le RSEE ne donne pas les seuils des jalons : on part de son seuil et on remplace ce que
+  // l'annexe fait varier d'un jalon à l'autre (max moyen, Mi DED, Mi PV, Mi surf du logement collectif).
+  // Les autres modulations restent celles du RSEE.
+  // shortcut: décret 2026-200 (IGH, hauteur sous plafond, agrément extérieur, climatisation sur réseau) non
+  // calculé, à ajouter quand un RSEE donnera ces données.
 
   // Ligne du tableau d'une zone : usage connu dont la série contient l'Ic max moyen du RSEE,
   // sinon la seule série qui le contient (préférée en RE2022). { ligne, colonne } ou null.
@@ -171,27 +172,59 @@ const CalculSeuils = (() => {
     if (moyen === null) return null;
     let candidates = lignes.filter((l) => l.valeurs.includes(moyen));
     if (candidates.some((l) => l.valeurs[0] === moyen)) candidates = candidates.filter((l) => l.valeurs[0] === moyen);
-    const series = new Set(candidates.map((l) => l.valeurs.join("/")));
+    const series = new Set(candidates.map((l) => [...l.valeurs, l.seuil_ded].join("/")));
     if (series.size !== 1) return null;
     return { ligne: candidates[0], colonne: candidates[0].valeurs.indexOf(moyen) };
   }
 
-  // Zone : { seuils: { 2022: …, 2025: … }, usage, jalon_rsee } ou null si non estimable
-  function estimerJalonsZone(zone) {
+  // Zone : { seuils: { 2022: …, 2025: … }, usage, jalon_rsee } ou null si non estimable.
+  // zones : zones du bâtiment, car Mi surf dépend de la surface totale de l'usage dans le bâtiment.
+  function estimerJalonsZone(zone, zones) {
     const seuil = zone.indicateurs?.ic_construction_max;
-    if (!(seuil > 0)) return null;
+    const ded = zone.indicateurs?.ic_ded ?? null;
+    if (!(seuil > 0) || ded === null) return null;
     const coefs = zone.coefficients?.ic_construction || {};
     const moyen = coefs.ic_construction_maxmoyen > 0 ? coefs.ic_construction_maxmoyen : null;
     const trouve = ligneMaxMoyen(zone.usage, moyen);
     if (!trouve) return null;
-    const moyenRSEE = trouve.ligne.valeurs[trouve.colonne];
-    const facteur = 1 + FORMULES.ic_construction.produit.reduce((s, c) => s + (coefs[c] || 0), 0);
+    const { ligne, colonne } = trouve;
+    // Valeur d'un terme au jalon i : celle du RSEE à son propre jalon, sinon celle d'avant ou depuis RE2025
+    const auJalon = (i, lu, avant, depuis) => (i === colonne ? lu : i === 0 ? avant : depuis);
+
+    const mipv = coefs.mipv || 0;
+    const lot13 = zone.impacts_lots?.["13"];
+    const mipvDepuis = mipv || Math.max(0, (CalculsGraphiques.impactLot(lot13) || 0) - R.franchise_lot13);
+
+    // Le lot 13 compte dans l'Ic DED avant RE2025 seulement, sauf bureaux où Mi PV s'applique déjà
+    const dedLot13 = lot13?.ic_ded || 0;
+    const dedAvant = colonne === 0 ? ded : ded + dedLot13;
+    const dedDepuis = colonne === 0 && !mipv ? ded - dedLot13 : ded;
+    const mided = (i) => R.mided.signes[i] * R.mided.coefficient * Math.max(0, (i === 0 ? dedAvant : dedDepuis) - ligne.seuil_ded);
+
+    let ecartSurf = 0; // Mi surf depuis RE2025 − Mi surf avant
+    let surfMoyLu = 0; // Mi surf moy × max moyen, en kg éq. CO₂/m² : le même à tous les jalons depuis RE2025
+    let surfMoyDepuis = 0;
+    if (ligne.codes.includes(R.misurf_collectif.code)) {
+      const memeUsage = (zones || [zone]).filter((z) => z.usage === zone.usage);
+      const sref = memeUsage.reduce((s, z) => s + (z.sref || 0), 0);
+      const logements = memeUsage.reduce((s, z) => s + (z.nb_logement || 0), 0);
+      if (!(sref > 0)) return null;
+      const { avant_2025: a, depuis_2025: d, sref_max } = R.misurf_collectif;
+      if (sref <= sref_max) ecartSurf = d.base - a.base + (d.pente - a.pente) * sref;
+      const m = R.misurf_moy_collectif;
+      surfMoyLu = (coefs.misurf_moy || 0) * ligne.valeurs[colonne];
+      if (colonne > 0) surfMoyDepuis = surfMoyLu;
+      else if (logements > 0 && sref / logements <= m.surface_max) surfMoyDepuis = m.base - (m.pente * sref) / logements;
+    }
+    const facteurLu = 1 + FORMULES.ic_construction.produit.reduce((s, c) => s + (coefs[c] || 0), 0) - surfMoyLu / ligne.valeurs[colonne];
+
+    const variable = (i) => ligne.valeurs[i] * (facteurLu + auJalon(i, 0, -ecartSurf, colonne === 0 ? ecartSurf : 0)) +
+      auJalon(i, surfMoyLu, 0, surfMoyDepuis) + auJalon(i, mipv, 0, mipvDepuis) + auJalon(i, coefs.mided || 0, mided(i), mided(i));
     const seuils = {};
     INDICATEURS.jalons.forEach((annee, i) => {
-      const v = trouve.ligne.valeurs[i];
-      seuils[annee] = v === null ? null : seuil - (moyenRSEE - v) * facteur;
+      seuils[annee] = ligne.valeurs[i] === null ? null : seuil + (variable(i) - variable(colonne));
     });
-    return { seuils, usage: trouve.ligne.usage, jalon_rsee: INDICATEURS.jalons[trouve.colonne] };
+    return { seuils, usage: ligne.usage, jalon_rsee: INDICATEURS.jalons[colonne] };
   }
 
   // Bâtiment : seuil du RSEE + moyenne des écarts de ses zones pondérée par la Sref
@@ -218,7 +251,7 @@ const CalculSeuils = (() => {
   function estimerJalons(batiments) {
     const sansJalons = (ind) => !(ind?.ic_construction_max_2025 > 0);
     for (const b of batiments) {
-      const estimations = b.zones.map(estimerJalonsZone);
+      const estimations = b.zones.map((z) => estimerJalonsZone(z, b.zones));
       b.zones.forEach((z, i) => {
         if (sansJalons(z.indicateurs) && estimations[i]) z.indicateurs.ic_construction_max_estime = estimations[i];
       });

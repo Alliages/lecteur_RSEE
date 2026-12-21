@@ -319,6 +319,34 @@ def main():
             lu_dep = page.evaluate("c => CalculSeuils.parametresLien({}, null, { localisation: { departement: c } }).dep ?? null", code)
             verifier(lu_dep == attendu_dep, f"lien Seuils, département {code!r} : {lu_dep}, attendu {attendu_dep}")
 
+        print("2 septies bis. Estimation des seuils des jalons : cas chiffrés")
+        # Seuils RE2022 à RE2031 calculés par l'outil Seuils RE2020 1.2.4 (H1a, moins de 400 m), et modulations de
+        # RE2022 et RE2025. Chaque jalon doit redonner les trois autres. lot13 : [Ic, Ic DED] ; ded : Ic DED avant RE2025.
+        cas_estimation = [
+            ("logement collectif", "2", [600, 400], [20, 10], [50, 20], 300, [746.14, 701.0666667, 623.7466667, 535.9066667],
+             [{"ic_construction_maxmoyen": 740, "misurf": -0.039, "mivrd": 20, "mided": 15},
+              {"ic_construction_maxmoyen": 650, "misurf_moy": 0.0256410256, "misurf_tot": -0.024, "mivrd": 20, "mipv": 30}]),
+            ("bureaux", "3", [2000], [0], [45, 15], 400, [882.26, 723.22, 604.02, 509.2],
+             [{"ic_construction_maxmoyen": 980, "misurf": -0.138, "mided": 37.5},
+              {"ic_construction_maxmoyen": 810, "misurf_tot": -0.138, "mipv": 25}]),
+            ("maison", "1", [100], [1], None, 400, [661.8, 540.6, 475.5, 414.3],
+             [{"ic_construction_maxmoyen": 640, "micombles": 0.02, "mided": 9},
+              {"ic_construction_maxmoyen": 530, "micombles": 0.02}]),
+            ("enseignement", "4", [3000], [0], None, 350, [933.9, 786.17, 679.28, 587.39],
+             [{"ic_construction_maxmoyen": 900, "misurf": 0.021, "mided": 15},
+              {"ic_construction_maxmoyen": 770, "misurf_tot": 0.021}]),
+        ]
+        for nom, usage, srefs, logements, lot13, ded, attendus, departs in cas_estimation:
+            for k, coefs in enumerate(departs):
+                zones = [{"usage": usage, "sref": s, "nb_logement": n, "coefficients": {"ic_construction": coefs},
+                          "impacts_lots": {"13": {"ic": lot13[0], "ic_ded": lot13[1]}} if lot13 else {},
+                          "indicateurs": {"ic_construction_max": attendus[k], "ic_ded": ded - (lot13[1] if lot13 and k else 0)}}
+                         for s, n in zip(srefs, logements)]
+                e = page.evaluate("zones => CalculSeuils.estimerJalonsZone(zones[0], zones)", zones)
+                lus = list(e["seuils"].values()) if e else []
+                verifier(len(lus) == 4 and all(abs(l - a) <= 1e-4 for l, a in zip(lus, attendus)),
+                         f"estimation {nom} depuis RE{(2022, 2025)[k]} : {lus}, attendu {attendus}")
+
         print("2 octies. RSEE synthétique : structure inattendue, ouvertures rapprochées")
         msg = page.evaluate("REGLAGES.messages")
         with tempfile.TemporaryDirectory() as tmp:
@@ -866,8 +894,8 @@ def main():
                 if b"<ic_construction_max_2025>" not in chemin.read_bytes():
                     continue
                 ouvrir_rsee(page, chemin)
-                ecarts_estimation += page.evaluate("""() => Etat.modele.batiments.flatMap(b => b.zones).flatMap(z => {
-                    const e = CalculSeuils.estimerJalonsZone(z);
+                ecarts_estimation += page.evaluate("""() => Etat.modele.batiments.flatMap(b => b.zones.map(z => [z, b.zones])).flatMap(([z, zones]) => {
+                    const e = CalculSeuils.estimerJalonsZone(z, zones);
                     return e ? INDICATEURS.jalons.map(a => (e.seuils[a] / z.indicateurs["ic_construction_max_" + a] - 1) * 100) : [];
                 })""")
             verifier(bool(ecarts_estimation), "aucune zone de test pour mesurer la précision de l'estimation")

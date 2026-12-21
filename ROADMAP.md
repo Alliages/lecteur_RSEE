@@ -102,7 +102,8 @@ Ordre : contributeurs, lots, écarts aux seuils, sous-lots, types de fiches, nat
 - [ ] Contrôle des combinaisons de versions Datas_Comp / RSET / RSEnv selon la date de dépôt du PC (tableaux de la page du ministère)
 - [ ] Export CSV du tableau des composants
 - [ ] Impression / PDF via feuille de style d'impression
-- [ ] Seuils des jalons 2025, 2028 et 2031 quand le RSEE ne les donne pas (4 RSEE de test sur 15 les donnent) : estimation simplifiée depuis la 0.9.18 (seul l'Ic max moyen change). Reste à recalculer Mi DED par jalon (seule cause des écarts jusqu'à +27 %), contrôlé sur les 4 RSEE qui les donnent. Le jalon applicable et le niveau atteint sont déjà affichés quand le RSEE donne ces seuils (0.9.14)
+- [x] Seuils des jalons 2025, 2028 et 2031 quand le RSEE ne les donne pas (4 RSEE de test sur 15 les donnent) : estimation, avec Mi DED, Mi PV et Mi surf recalculés par jalon (0.9.23). Le jalon applicable et le niveau atteint sont affichés aussi quand le RSEE donne ces seuils (0.9.14)
+- [ ] Axonométrie simplifiée du bâtiment : volume équivalent (boîte ou prisme) à partir des parois du RSET (surface, orientation, inclinaison, type, mitoyenneté) et des baies par orientation, avec le nombre de niveaux et l'emprise de la RENV. Pas de coordonnées ni de contiguïté dans le RSEE : forme réelle (plan en L, décrochés) non reconstituable
 - [ ] Comparaison de deux RSEE (variantes) ; avec plusieurs RSEE, graphiques statistiques (G4 médiane par matériau de structure, quartiles de G5)
 
 

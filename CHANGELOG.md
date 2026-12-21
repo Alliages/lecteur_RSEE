@@ -1,5 +1,24 @@
 # CHANGELOG — lecteur_RSEE
 
+## 0.9.23 — 2026-12-21
+
+Jalons RE2020 : seuils Ic construction estimés corrigés.
+
+- Les seuils estimés pour RE2025, RE2028 et RE2031 étaient trop hauts (jusqu'à +27 %) : seul l'Ic
+  construction max moyen changeait d'un jalon à l'autre. Sont maintenant recalculés pour chaque jalon :
+  - Mi DED : relève le seuil en RE2022, vaut 0 en RE2025, l'abaisse à partir de RE2028 ; le lot 13 ne
+    compte plus dans l'Ic DED à partir de RE2025 ;
+  - Mi PV : lot 13 au-delà de 20 kg éq. CO₂/m² à partir de RE2025 ;
+  - Mi surf du logement collectif : nouvelle formule jusqu'à 1 300 m² et surcroît pour les logements de
+    40 m² au plus, à partir de RE2025 (surface de l'usage dans tout le bâtiment).
+- Le niveau atteint estimé peut donc baisser. Les verdicts, calculés sur le seuil du RSEE, ne changent pas.
+- Valeurs recopiées de l'outil Seuils RE2020 1.2.4 dans `js/reglages_seuils.js` : l'application reste
+  autonome. Les Ic construction max moyens étaient déjà identiques.
+- Précision sur les 4 RSEE de test qui donnent ces seuils : juste à 0,1 % près pour 7 zones sur 10. Pour les
+  3 autres, de −0,3 % à −7,5 % : le logiciel y garde le Mi DED de RE2022 à tous les jalons.
+- Non calculé : modulations du décret n° 2026-200 (IGH, hauteur sous plafond, agréments extérieurs…).
+- Tests : quatre cas chiffrés avec l'outil Seuils RE2020, au départ de RE2022 et de RE2025.
+
 ## 0.9.22 — 2026-12-01
 
 Graphiques du HUB : export de l'image et des chiffres de chaque graphique.

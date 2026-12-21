@@ -2,7 +2,7 @@
 
 <img src="images/logo.svg" alt="Logo" width="120">
 
-[![Version](https://img.shields.io/badge/version-0.9.22-af1d29.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.23-af1d29.svg)](CHANGELOG.md)
 [![Licence](https://img.shields.io/github/license/Alliages/lecteur_RSEE.svg)](LICENSE)
 [![Tout en local](https://img.shields.io/badge/traitement-100%25%20local-brightgreen.svg)](#confidentialité)
 [![Page](https://img.shields.io/badge/page-en%20ligne-ff6800.svg)](https://alliages.github.io/lecteur_RSEE/)
@@ -204,7 +204,7 @@ flowchart TD
 | `css/style.css` | Style de l'interface ; palette en variables CSS en tête de fichier. |
 | `js/reglages.js` | Réglages généraux : version affichée, extension acceptée, messages d'erreur, unité des Ic, lien INIES. |
 | `js/reglages_graphiques.js` | Charte HUB (couleurs, polices), dimensions et paramètres des graphiques. |
-| `js/reglages_seuils.js` | URL et version de l'outil Seuils RE2020, tolérance du calcul affiché. |
+| `js/reglages_seuils.js` | URL et version de l'outil Seuils RE2020, tolérance du calcul affiché, valeurs réglementaires recopiées de cet outil pour estimer les seuils des jalons. |
 | `js/format.js` | Mise en forme française des nombres, signes et dates. |
 | `js/nomenclatures.js` | Lots et sous-lots RE2020 (copie de `donnees/nomenclature_lots_sous_lots_RE2020.csv`). |
 | `js/codes.js` | Libellés des codes du RSEE (copie de `donnees/codes_RSEE.csv`) ; statut « documenté » ou « déduit ». |

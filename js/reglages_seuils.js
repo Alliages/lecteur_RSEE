@@ -37,35 +37,45 @@ const REGLAGES_SEUILS = {
   altitudes: { "0": "<400m", "1": "400m-800m", "2": ">800m" },
 
   // Ic construction max moyen par usage et par jalon RE2022, RE2025, RE2028, RE2031
-  // (kg éq. CO₂/m², tableau de l'arrêté du 4 août 2021 ; null : pas de valeur à ce jalon).
-  // Sert seulement à estimer les seuils des jalons quand le RSEE ne les donne pas (js/seuils.js).
+  // (kg éq. CO₂/m² ; null : pas de valeur à ce jalon), et Ic DED au-delà duquel Mi DED s'applique.
+  // Valeurs et règles par jalon recopiées de l'outil Seuils RE2020 1.2.4 (donnees/moyen_icconstruction.csv et
+  // regles.csv, annexe à l'article R. 172-4). Servent seulement à estimer les seuils des jalons quand le RSEE
+  // ne les donne pas (js/seuils.js).
   // codes : code d'usage du RSEE quand il est connu (donnees/codes_RSEE.csv).
   ic_construction_maxmoyen_jalons: [
-    { usage: "Maisons individuelles ou accolées", codes: ["1"], valeurs: [640, 530, 475, 415] },
-    { usage: "Logements collectifs", codes: ["2"], valeurs: [740, 650, 580, 490] },
-    { usage: "Bureaux", codes: ["3"], valeurs: [980, 810, 710, 600] },
-    { usage: "Enseignement primaire ou secondaire", codes: [], valeurs: [900, 770, 680, 590] },
-    { usage: "Médiathèques et bibliothèques", codes: [], valeurs: [null, 940, 785, 630] },
-    { usage: "Bâtiments universitaires d'enseignement et de recherche, enseignement atypique", codes: [], valeurs: [null, 940, 790, 640] },
-    { usage: "Hôtels", codes: [], valeurs: [null, 820, 680, 540] },
-    { usage: "Établissements d'accueil de la petite enfance", codes: [], valeurs: [null, 950, 780, 630] },
-    { usage: "Restaurants", codes: [], valeurs: [null, 800, 670, 540] },
-    { usage: "Commerces", codes: [], valeurs: [null, 800, 670, 540] },
-    { usage: "Vestiaires seuls", codes: [], valeurs: [null, 1050, 900, 750] },
-    { usage: "Établissements sanitaires avec hébergement", codes: [], valeurs: [null, 880, 760, 620] },
-    { usage: "Établissements de santé", codes: [], valeurs: [null, 880, 760, 620] },
-    { usage: "Aérogares", codes: [], valeurs: [null, 1120, 950, 780] },
-    { usage: "Industries ou artisanats", codes: [], valeurs: [null, 840, 695, 550] },
-    { usage: "Établissements sportifs municipaux ou scolaires", codes: [], valeurs: [null, 900, 760, 620] },
-    { usage: "Restaurants scolaires", codes: [], valeurs: [null, 800, 670, 540] },
-    { usage: "Établissements sportifs privés", codes: [], valeurs: [null, 900, 760, 620] },
+    { usage: "Maisons individuelles ou accolées", codes: ["1"], valeurs: [640, 530, 475, 415], seuil_ded: 370 },
+    { usage: "Logements collectifs", codes: ["2"], valeurs: [740, 650, 580, 490], seuil_ded: 250 },
+    { usage: "Bureaux", codes: ["3"], valeurs: [980, 810, 710, 600], seuil_ded: 275 },
+    { usage: "Enseignement primaire ou secondaire", codes: [], valeurs: [900, 770, 680, 590], seuil_ded: 300 },
+    { usage: "Médiathèques et bibliothèques", codes: [], valeurs: [null, 940, 785, 630], seuil_ded: 440 },
+    { usage: "Bâtiments universitaires d'enseignement et de recherche, enseignement atypique", codes: [], valeurs: [null, 940, 790, 640], seuil_ded: 320 },
+    { usage: "Hôtels", codes: [], valeurs: [null, 820, 680, 540], seuil_ded: 300 },
+    { usage: "Établissements d'accueil de la petite enfance", codes: [], valeurs: [null, 950, 780, 630], seuil_ded: 530 },
+    { usage: "Restaurants", codes: [], valeurs: [null, 800, 670, 540], seuil_ded: 480 },
+    { usage: "Commerces", codes: [], valeurs: [null, 800, 670, 540], seuil_ded: 580 },
+    { usage: "Vestiaires seuls", codes: [], valeurs: [null, 1050, 900, 750], seuil_ded: 580 },
+    { usage: "Établissements sanitaires avec hébergement", codes: [], valeurs: [null, 880, 760, 620], seuil_ded: 580 },
+    { usage: "Établissements de santé", codes: [], valeurs: [null, 880, 760, 620], seuil_ded: 580 },
+    { usage: "Aérogares", codes: [], valeurs: [null, 1120, 950, 780], seuil_ded: 665 },
+    { usage: "Industries ou artisanats", codes: [], valeurs: [null, 840, 695, 550], seuil_ded: 500 },
+    { usage: "Établissements sportifs municipaux ou scolaires", codes: [], valeurs: [null, 900, 760, 620], seuil_ded: 480 },
+    { usage: "Restaurants scolaires", codes: [], valeurs: [null, 800, 670, 540], seuil_ded: 480 },
+    { usage: "Établissements sportifs privés", codes: [], valeurs: [null, 900, 760, 620], seuil_ded: 480 },
   ],
 
-  // Précision de l'estimation mesurée sur les RSEE de test qui donnent les seuils exacts
+  // Modulations de l'Ic construction qui changent avec le jalon
+  // Mi DED = signe du jalon × coefficient × (Ic DED − seuil_ded)
+  mided: { coefficient: 0.3, signes: [1, 0, -1, -1] },
+  // Logement collectif jusqu'à sref_max : Mi surf (tot) = base + pente × Sref, avant et depuis RE2025 ;
+  // depuis RE2025, Mi surf moy × max moyen = base − pente × surface moyenne des logements, jusqu'à surface_max
+  misurf_collectif: { code: "2", sref_max: 1300, avant_2025: { base: -0.169, pente: 0.00013 }, depuis_2025: { base: -0.104, pente: 0.00008 } },
+  misurf_moy_collectif: { surface_max: 40, base: 100, pente: 2.5 },
+
+  // Précision de l'estimation mesurée sur les RSEE de test qui donnent les seuils des jalons
   // (bornes en %, vérifiées par tests/test_lecture.py ; texte affiché sous l'estimation)
   precision_estimation: {
-    ecart_min: -5, ecart_max: 28,
-    texte: "4 RSEE de test qui donnent les seuils exacts, l'estimation tombe juste (à 0,1 % près) pour 6 zones sur 10 ; pour les autres, elle s'en écarte de −4,8 % à +27 %, surtout à cause de Mi DED",
+    ecart_min: -8, ecart_max: 1,
+    texte: "Sur les 4 RSEE de test qui donnent ces seuils, l'estimation est juste à 0,1 % près pour 7 zones sur 10 ; pour les 3 autres, elle est plus basse de 0,3 % à 7,5 %, car le logiciel y garde le Mi DED de RE2022 à tous les jalons.",
   },
 
   // Périodes de dépôt du PC de l'outil : [première année, libellé]

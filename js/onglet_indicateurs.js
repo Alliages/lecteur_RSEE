@@ -441,7 +441,7 @@ const OngletIndicateurs = (() => {
     return t;
   }
 
-  const NOTE_JALONS_ABSENTS = "Ce RSEE ne donne pas les seuils Ic de chaque jalon (balises ic_construction_max_2025…, écrites par certains logiciels seulement) et son usage ne permet pas de les estimer : niveau atteint non calculable.";
+  const NOTE_JALONS_ABSENTS = "Ce RSEE ne donne pas les seuils Ic de chaque jalon (balises ic_construction_max_2025…, écrites par certains logiciels seulement) et ses données (usage, Ic DED) ne permettent pas de les estimer : niveau atteint non calculable.";
 
   // Niveau atteint par l'Ic construction, en toutes lettres (« estimation » si les seuils sont estimés)
   function texteAtteint(n) {
@@ -464,12 +464,12 @@ const OngletIndicateurs = (() => {
     note.append(
       creer("p", "titre-estimation", "Seuils des jalons estimés : le RSEE ne les donne pas"),
       creer("p", null,
-        `Estimation simplifiée : seul l'Ic construction max moyen change d'un jalon à l'autre (arrêté du 4 août 2021, usage « ${estimation.usage} »${serie}). ` +
-        "Toutes les autres modulations restent celles du RSEE. Seuil estimé = seuil du RSEE − (max moyen du RSEE − max moyen du jalon) × (1 + Mi combles + Mi surf)" +
+        `Calcul à partir du seuil du RSEE. L'Ic construction max moyen baisse à chaque jalon (usage « ${estimation.usage} »${serie}). ` +
+        "Mi DED, Mi PV et, en logement collectif, Mi surf sont recalculés pour chaque jalon ; les autres modulations restent celles du RSEE" +
         (estimation.jalon_rsee ? `. ${libelleJalon(estimation.jalon_rsee)} : seuil du RSEE, non estimé.` : ".")),
       creer("p", null,
-        `Mi DED, qui change aussi avec le jalon, n'est pas recalculé. Sur les ${REGLAGES_SEUILS.precision_estimation.texte}. ` +
-        "Un seuil surestimé rend le niveau atteint optimiste. Les verdicts restent calculés sur le seuil du RSEE.")
+        `Mi DED relève le seuil en RE2022, vaut 0 en RE2025 et l'abaisse à partir de RE2028. ${REGLAGES_SEUILS.precision_estimation.texte} ` +
+        "Les modulations du décret n° 2026-200 (IGH, hauteur sous plafond, agréments extérieurs) ne sont pas calculées. Les verdicts restent calculés sur le seuil du RSEE.")
     );
     return note;
   }
