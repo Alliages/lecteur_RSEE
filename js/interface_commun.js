@@ -72,6 +72,12 @@ const Commun = (() => {
   const texteTraversant = (zone) =>
     zone.logement && zone.traversant !== null && zone.traversant !== undefined ? (zone.traversant ? "Traversante" : "Non traversante") : null;
 
+  // Nom d'un groupe DH, précédé de sa zone si le nœud est un bâtiment à plusieurs zones (comme la fiche PDF)
+  function nomGroupe(noeud, g) {
+    const zones = noeud.type === "batiment" && noeud.zones.length > 1 ? noeud.zones : [];
+    return [zones.find((z) => z.index === g.zone)?.nom, g.nom].filter(Boolean).join(" / ");
+  }
+
   const formatTaille = (octets) =>
     octets < 1024 * 1024 ? formatNombre(octets / 1024) + " ko" : formatNombre(octets / 1024 / 1024, 1) + " Mo";
 
@@ -272,6 +278,6 @@ const Commun = (() => {
   }
 
   return {
-    ICONES, FONDS_TUILES, ESP, UNITE_IC, LIBELLES_STATUT, SYMBOLES_STATUT, el, nouvelOnglet, formatNombre, formatSigne, formatCoefficient, formatDate, formatTaille, pluriel, texteTraversant, avecUnite, creer, creerTableau, pastilleIcone, pastilles, decrire, niveauxMarge, logoNiveau, legendeMarges, legendeFamilles, section, valeurCodee,
+    ICONES, FONDS_TUILES, ESP, UNITE_IC, LIBELLES_STATUT, SYMBOLES_STATUT, el, nouvelOnglet, formatNombre, formatSigne, formatCoefficient, formatDate, formatTaille, pluriel, texteTraversant, nomGroupe, avecUnite, creer, creerTableau, pastilleIcone, pastilles, decrire, niveauxMarge, logoNiveau, legendeMarges, legendeFamilles, section, valeurCodee,
   };
 })();

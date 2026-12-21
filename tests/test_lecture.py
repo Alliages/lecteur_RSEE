@@ -4,7 +4,7 @@ lecteur_RSEE — tests
 Ouvre index.html dans un navigateur sans fenêtre (Playwright) et vérifie :
   1. la version de js/reglages.js et du badge du README = fichier VERSION ;
   2. js/nomenclatures.js et js/codes.js = leurs CSV dans donnees/, fonctions de calcul
-     sur des cas écrits à la main, RSEE synthétique (erreur de lecture, ouvertures rapprochées) ;
+     sur des cas écrits à la main, RSEE synthétiques (erreur de lecture, ouvertures rapprochées, DH par groupe) ;
   3. pour chaque RSEE du dossier : le modèle JS = la référence Python
      (indicateurs, verdicts, informations, lignes de composants et services,
      regroupement par bâtiment, impacts par lot, filtres et tri),
@@ -31,7 +31,7 @@ from urllib.parse import unquote
 
 from playwright.sync_api import sync_playwright
 
-from reference import enveloppe_reference, graphiques_reference, indicateurs_reference, reference
+from reference import ecarts_sref_reference, enveloppe_reference, graphiques_reference, indicateurs_reference, reference
 
 # --- Réglages des tests ---
 RACINE = Path(__file__).resolve().parent.parent
@@ -159,6 +159,35 @@ def mini_rsee(nom):
     </entree_projet>
   </RSEnv>
 </projet>"""
+
+
+def rsee_dh(entrees, sorties, sref_rsenv=100, tic=False):
+    """RSEE synthétique : bâtiment 1, zones 1 et 2 de 100 m² ; DH de groupes.
+    entrees : [(bâtiment, zone, groupe)] ; sorties : [(bâtiment, zone, groupe, DH, DH max)], None = balise absente."""
+    def balise(nom, valeur):
+        return "" if valeur is None else f"<{nom}>{valeur}</{nom}>"
+
+    def imbriquer(lignes, noms, contenu):
+        bat, zone, groupe = noms
+        xml = ""
+        for b in dict.fromkeys(l[0] for l in lignes):
+            xml += f"<{bat}><Index>{b}</Index><Name>Bât {b}</Name><{zone}_Collection>"
+            for z in dict.fromkeys(l[1] for l in lignes if l[0] == b):
+                xml += f"<{zone}><Index>{z}</Index><Name>Zone {'ABC'[z - 1]}</Name><O_SREF>100</O_SREF><{groupe}_Collection>"
+                for l in lignes:
+                    if l[:2] == (b, z):
+                        xml += f"<{groupe}><Index>{l[2]}</Index><Name>G{l[2]}</Name>{contenu(l)}</{groupe}>"
+                xml += f"</{groupe}_Collection></{zone}>"
+            xml += f"</{zone}_Collection></{bat}>"
+        return xml
+    noms_d = ("Sortie_Batiment_D", "Sortie_Zone_D", "Sortie_Groupe_D")
+    zones = "".join(f"<zone><index>{i}</index><sref>{sref_rsenv}</sref><usage>2</usage></zone>" for i in (1, 2))
+    return f"""<?xml version="1.0" encoding="utf-8"?><projet>
+      <RSET><Entree_Projet><Batiment_Collection>{imbriquer(entrees, ("Batiment", "Zone", "Groupe"), lambda l: "")}</Batiment_Collection></Entree_Projet>
+      <Sortie_Projet><Sortie_Batiment_D_Collection>{imbriquer(sorties, noms_d,
+          lambda l: balise("O_NbDegresHeures", l[3]) + balise("O_NbDegresHeures_max", l[4]))}</Sortie_Batiment_D_Collection>
+      {"<Sortie_Batiment_E_Collection><O_Tic>28</O_Tic></Sortie_Batiment_E_Collection>" if tic else ""}</Sortie_Projet></RSET>
+      <RSEnv><entree_projet><batiment><index>1</index><nom>Bât 1</nom><sref>200</sref>{zones}</batiment></entree_projet></RSEnv></projet>"""
 
 
 def lancer_navigateur(p):
@@ -361,7 +390,7 @@ def main():
             # Erreur pendant la lecture : message, et l'ancien fichier ne reste pas affiché
             page.evaluate("() => { window.analyserOrigine = LectureRSEE.analyser; LectureRSEE.analyser = () => { throw new Error('test'); }; }")
             page.set_input_files("#selecteur", str(tmp / "plante.xml"))
-            page.wait_for_timeout(300)
+            page.wait_for_selector("#message:not([hidden])")
             verifier(page.is_visible("#message") and page.inner_text("#message") == msg["lecture"], "erreur de lecture : message absent ou inattendu")
             verifier(page.locator(".noeud").count() == 0, "erreur de lecture : ancienne arborescence encore affichée")
             verifier("Lecture locale" in page.inner_text("#info-fichier"), "erreur de lecture : ancien fichier encore annoncé")
@@ -377,6 +406,75 @@ def main():
             verifier(page.evaluate("Etat.modele && Etat.modele.fichier") == "rapide.xml", "ouvertures rapprochées : le fichier lent a remplacé le dernier ouvert")
             verifier(page.inner_text("#texte-depot") == "rapide.xml", "ouvertures rapprochées : nom affiché")
             page.evaluate("() => { delete File.prototype.arrayBuffer; }")
+
+        print("2 nonies. DH par groupe : contrôles, verdict et groupe retenu")
+        # Groupes 5 et 6 dans la zone 1, 7 dans la zone 2 : l'index du groupe n'est pas celui de la zone
+        entrees_dh = [(1, 1, 5), (1, 1, 6), (1, 2, 7)]
+        sorties_dh = [(1, 1, 5, 300, 1000), (1, 1, 6, 400, 1250), (1, 2, 7, 900, 1250)]
+        SANS_DH = "Groupe 6 (G6), zone 1 : décrit dans les entrées du RSET, mais sans DH."
+        cas_dh = [  # nom, fichier, alertes attendues sur les DH, verdict du bâtiment, groupe retenu
+            ("tout renseigné", rsee_dh(entrees_dh, sorties_dh), [], "conforme", "7"),
+            ("groupe des entrées sans DH", rsee_dh(entrees_dh, [sorties_dh[0], sorties_dh[2]]), [SANS_DH], "absent", None),
+            ("DH max vide", rsee_dh(entrees_dh, [sorties_dh[0], (1, 1, 6, 400, None), sorties_dh[2]]),
+             ["Groupe 6 (G6), zone 1 : DH max absent, conformité non vérifiable."], "absent", None),
+            ("DH et DH max vides", rsee_dh(entrees_dh, [sorties_dh[0], (1, 1, 6, None, None), sorties_dh[2]]),
+             ["Groupe 6 (G6), zone 1 : DH et DH max absents, conformité non vérifiable."], "absent", None),
+            ("groupe sans DH, dépassement ailleurs", rsee_dh(entrees_dh, [sorties_dh[0], (1, 2, 7, 1300, 1250)]), [SANS_DH], "depasse", "7"),
+            ("groupe absent des entrées", rsee_dh(entrees_dh[:2], sorties_dh),
+             ["Groupe 7 (G7), zone 2 : DH lu, mais groupe absent des entrées du RSET."], "conforme", "7"),
+            ("zone différente", rsee_dh([(1, 1, 5), (1, 2, 6), (1, 2, 7)], sorties_dh),
+             ["Groupe 6 (G6) : placé dans la zone 1 du bâtiment 1 par les sorties du RSET, mais dans la zone 2 du bâtiment 1 par ses entrées. "
+              "Rattachement à la zone 1 à vérifier."], "conforme", "7"),
+            ("bâtiment différent", rsee_dh([(1, 1, 5), (1, 1, 6), (2, 2, 7)], sorties_dh),
+             ["Groupe 7 (G7) : placé dans la zone 2 du bâtiment 1 par les sorties du RSET, mais dans la zone 2 du bâtiment 2 par ses entrées. "
+              "Rattachement à la zone 2 à vérifier."], "conforme", "7"),
+            ("aucun DH", rsee_dh(entrees_dh, []), ["Aucun DH dans le RSET : confort d'été non vérifiable."], "absent", None),
+            ("RT2012", rsee_dh(entrees_dh, [], tic=True),
+             ["RSET RT2012 : pas de DH dans ce fichier, le confort d'été y est exprimé par la Tic."], "absent", None),
+            ("Sref à 1 %", rsee_dh(entrees_dh, sorties_dh, sref_rsenv=100.9), [], "conforme", "7"),
+            ("Sref à 25 %", rsee_dh(entrees_dh, sorties_dh, sref_rsenv=80),
+             [f"Zone {i} : Sref de 80,0 m² dans le RSEnv et de 100,0 m² dans le RSET (+25,0 %). Les DH peuvent venir d'une autre version de l'étude."
+              for i in (1, 2)], "conforme", "7"),
+        ]
+        for nom, xml, alertes_attendues, verdict, retenu in cas_dh:
+            lu = page.evaluate("""([xml, dh]) => {
+                const { modele } = LectureRSEE.analyser(xml, "dh.xml");
+                const ind = modele.batiments[0].indicateurs;
+                const ev = EvaluationIndicateurs.evaluerTout(ind).find((e) => e.def.cle === "dh");
+                const ecart = CalculsGraphiques.ecartsSeuils(ind).find((e) => e.cle === "dh");
+                return { alertes: modele.alertes.filter((a) => new RegExp(dh).test(a)), verdict: ev.statut,
+                         retenu: ecart.groupe && ecart.groupe.index, niveau: CalculsGraphiques.niveauMarge(ecart) };
+            }""", [xml, "DH|^Groupe|Sref"])
+            verifier(lu["alertes"] == alertes_attendues, f"DH, {nom} : alertes {lu['alertes']}")
+            verifier(lu["verdict"] == verdict and lu["retenu"] == retenu, f"DH, {nom} : verdict {lu['verdict']}, groupe {lu['retenu']}")
+            verifier((lu["niveau"] == "absent") == (verdict == "absent"), f"DH, {nom} : niveau {lu['niveau']} pour un verdict {verdict}")
+        # Affichage : zone et groupe nommés, groupes non renseignés, raison de l'absence de DH
+        with tempfile.TemporaryDirectory() as tmp:
+            attendus_dh = {
+                "tout renseigné": ("Zone B / G7 : 900 / 1 250 °C.h", "3 groupes, de 300 à 900 °C.h. Valeur retenue"),
+                "groupe des entrées sans DH": (None, "3 groupes, de 300 à 900 °C.h. Aucune valeur retenue"),
+                "RT2012": (None, "exprimé par la Tic"),
+            }
+            for k, (nom, xml, *_) in enumerate(cas_dh):
+                if nom not in attendus_dh:
+                    continue
+                fichier = Path(tmp) / f"dh_{k}.xml"  # un nom par cas : l'attente ne se contente pas du fichier précédent
+                fichier.write_text(xml, encoding="utf-8")
+                page.set_input_files("#selecteur", str(fichier))
+                attendre(page, f"document.querySelector('.noeud[data-type=batiment]') && Etat.modele.fichier === '{fichier.name}'")
+                retenu, carte = attendus_dh[nom]
+                lire = lambda sel: [re.sub(r"\s", " ", t) for t in page.eval_on_selector_all(sel, "l => l.map(x => x.textContent)")]
+                page.click("[data-onglet=synthese]")
+                verifier(lire(".groupe-ecart") == ([retenu] if retenu else []), f"DH, {nom} : groupe de la Synthèse {lire('.groupe-ecart')}")
+                page.click("[data-onglet=indicateurs]")
+                verifier(lire(".groupe-cellule") == (["Zone B / G7"] if retenu else []), f"DH, {nom} : groupe du tableau du projet")
+                page.locator(".noeud[data-type=batiment]").first.click()
+                texte_carte = lire(".exigence[data-famille=confort]")[0]
+                verifier(carte in texte_carte, f"DH, {nom} : carte {texte_carte!r}")
+                page.locator(".noeud[data-type=zone]").first.click()
+                if nom != "RT2012":
+                    verifier(lire(".nom-groupe") == ["G5", "G6"], f"DH, {nom} : groupes de la zone {lire('.nom-groupe')}")
+                page.click("[data-onglet=synthese]")
 
         if rsee:
             print("3. RSEE")
@@ -399,6 +497,11 @@ def main():
                 lignes_attendues = attendu.pop("lignes")
                 lignes_parcelles = attendu.pop("lignes_parcelles")
                 comparer(modele, attendu, chemin.name)
+                # DH : tous les groupes des RSEE de test sont renseignés, seules les Sref différentes sont signalées
+                alertes_dh = [a for a in modele["alertes"] if re.search(r"DH|^Groupe|Sref", a)]
+                zones_sref = ecarts_sref_reference(ET.parse(chemin).getroot())
+                verifier([a.split(" :")[0] for a in alertes_dh] == [f"Zone {i}" for i in zones_sref] and all("Sref de" in a for a in alertes_dh),
+                         f"{chemin.name} : alertes DH {alertes_dh}, Sref différentes en zones {zones_sref}")
                 alerte_refs = [a for a in modele["alertes"] if "hors nomenclature" in a]
                 verifier(bool(refs) == bool(alerte_refs), f"{chemin.name} : alerte nomenclature incohérente")
 
@@ -502,6 +605,8 @@ def main():
                 niveaux_projet = page.evaluate("""bs => bs.flatMap(b => CalculsGraphiques.ecartsSeuils(b.indicateurs).map(CalculsGraphiques.niveauMarge))""", modele["batiments"])
                 verifier(page.eval_on_selector_all(".cellule-ecart", "l => l.map(x => x.dataset.niveau)") == niveaux_projet,
                          f"{chemin.name} : niveaux du tableau des écarts")
+                debords = page.eval_on_selector_all(".groupe-cellule", "l => l.filter(x => x.getBoundingClientRect().right > x.closest('td').getBoundingClientRect().right).length")
+                verifier(debords == 0, f"{chemin.name} : nom de groupe DH qui déborde de sa cellule")
                 a_risque = [n for n in niveaux_projet if n in ("alerte", "forte", "depasse")]
                 verifier(page.locator(".risque").count() == len(a_risque), f"{chemin.name} : nombre de risques")
                 rangs = {"depasse": 0, "forte": 1, "alerte": 2}
@@ -562,6 +667,13 @@ def main():
                     verifier(all((w == "6px") == (n in ("alerte", "forte", "depasse")) for n, w in bords), f"{chemin.name} : contours {bords}")
                     # Heures d'inconfort : une ligne par groupe, valeurs du RSET
                     groupes_b = b["indicateurs"]["groupes_dh"]
+                    # Carte DH : groupes nommés avec leur zone s'il y en a plusieurs, badge d'inconfort sans l'aspect d'un dépassement
+                    nom_zone = {z["index"]: z["nom"] for z in b["zones"]} if len(b["zones"]) > 1 else {}
+                    noms_dh = [" / ".join(filter(None, [nom_zone.get(g["zone"]), g["nom"]])) for g in groupes_b]
+                    verifier(page.eval_on_selector_all(".nom-groupe", "l => l.map(x => x.textContent)") == noms_dh, f"{chemin.name} : noms des groupes DH")
+                    badges_dh = page.eval_on_selector_all(".groupes-dh .badge-alerte", "l => l.map(x => x.textContent)")
+                    verifier(len(badges_dh) == sum(g["inconfort"] for g in groupes_b) and all("n'est pas un dépassement" in t for t in badges_dh),
+                             f"{chemin.name} : badges d'inconfort {badges_dh}")
                     lignes_h = page.eval_on_selector_all(".tableau-inconfort tbody tr", "l => l.map(r => [...r.querySelectorAll('td')].map(c => c.textContent))")
                     verifier(len(lignes_h) == len(groupes_b), f"{chemin.name} bâtiment {b['index']} : lignes d'heures d'inconfort")
                     for g, cellules in zip(groupes_b, lignes_h):
@@ -795,6 +907,10 @@ def main():
                 verifier(page.locator("#detail > .carte").first.get_attribute("class").find("carte-ecarts") >= 0,
                          f"{chemin.name} : écart aux seuils absent de la tête de la Synthèse")
                 verifier(page.locator(".ligne-ecart").count() == 6 * len(modele["batiments"]), f"{chemin.name} : lignes d'écart du projet")
+                # DH : le groupe retenu est celui dont le rapport DH / DH max est le plus élevé
+                pires = [max(b["indicateurs"]["groupes_dh"], key=lambda g: g["dh"] / g["dh_max"])["nom"] for b in modele["batiments"]]
+                lus_dh = page.eval_on_selector_all(".groupe-ecart", "l => l.map(x => x.textContent)")
+                verifier(len(lus_dh) == len(pires) and all(n in t for n, t in zip(pires, lus_dh)), f"{chemin.name} : groupes DH retenus {lus_dh}, attendu {pires}")
                 niveaux_attendus = page.evaluate("""bs => bs.flatMap(b => CalculsGraphiques.ecartsSeuils(b.indicateurs).map(CalculsGraphiques.niveauMarge))""", modele["batiments"])
                 niveaux_lus = page.eval_on_selector_all(".ligne-ecart", "l => l.map(x => x.dataset.niveau)")
                 verifier(niveaux_lus == niveaux_attendus, f"{chemin.name} : niveaux d'avertissement affichés")
@@ -995,8 +1111,8 @@ def main():
                     attendus = [{k: g[k] for k in ("index", "batiment", "zone", "dh", "dh_max")} for g in groupes_ref if g["zone"] in zones_entree]
                     comparer(m["groupes"], attendus, f"{chemin.name} sans RSEnv : groupes DH")
                     verifier(any(a.startswith("RSET seul") for a in m["alertes"]), f"{chemin.name} sans RSEnv : alerte RSET seul absente")
-                    if groupes_ref:
-                        verifier(any("rattachés aux zones" in a for a in m["alertes"]), f"{chemin.name} sans RSEnv : alerte de rattachement absente")
+                    # Entrées et sorties du RSET concordent dans tous les RSEE de test : aucun rattachement à vérifier
+                    verifier(not any("rattachés aux zones" in a for a in m["alertes"]), f"{chemin.name} sans RSEnv : alerte de rattachement inutile")
                     for onglet in ("synthese", "informations", "indicateurs", "composants", "graphiques"):
                         page.click(f"[data-onglet={onglet}]")
                         for k in range(page.locator(".noeud").count()):

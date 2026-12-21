@@ -8,7 +8,7 @@
 
 const OngletIndicateurs = (() => {
   const {
-    ESP, UNITE_IC, LIBELLES_STATUT, SYMBOLES_STATUT, el, nouvelOnglet, formatNombre, formatSigne, formatDate, pluriel, creer,
+    ESP, UNITE_IC, LIBELLES_STATUT, SYMBOLES_STATUT, el, nouvelOnglet, formatNombre, formatSigne, formatDate, pluriel, nomGroupe, creer,
     creerTableau, niveauxMarge, logoNiveau, legendeMarges, legendeFamilles, section,
   } = Commun;
 
@@ -66,8 +66,16 @@ const OngletIndicateurs = (() => {
     return `Marge${ESP}: ${formatNombre(-ev.ecart.absolu, d)}${ESP}${ev.def.unite} sous le seuil${pct}`;
   }
 
-  // Carte d'une exigence réglementaire (Ic, Bbio, Cep, Cep,nr ou DH)
-  function carteExigence(ev, mode) {
+  // DH porté par plusieurs groupes : étendue des valeurs et choix de celle qui est retenue
+  function texteGroupes(ev) {
+    const dh = ev.groupes.map((g) => g.dh).filter((v) => v !== null);
+    const etendue = dh.length ? `, de ${formatNombre(Math.min(...dh))} à ${formatNombre(Math.max(...dh))}${ESP}${ev.def.unite}` : "";
+    return `DH enregistré par groupe${ESP}: ${pluriel(ev.groupes.length, "groupe")}${etendue}. ` +
+      (ev.groupe ? "Valeur retenue : le groupe le plus proche de son seuil." : "Aucune valeur retenue : un groupe au moins n'est pas renseigné.");
+  }
+
+  // Carte d'une exigence réglementaire (Ic, Bbio, Cep, Cep,nr ou DH) d'un bâtiment ou d'une zone
+  function carteExigence(ev, mode, noeud) {
     const niveau = niveauExigence(ev);
     const carte = creer("article", "exigence niveau-" + niveau);
     carte.dataset.niveau = niveau;
@@ -84,21 +92,26 @@ const OngletIndicateurs = (() => {
       const risqueDH = badgeRisque(niveau, mode);
       if (risqueDH) carte.append(risqueDH);
       if (ev.groupes.length === 0) {
-        carte.append(creer("p", "note", "Aucun groupe renseigné dans le RSET."));
+        carte.append(creer("p", "note", Etat.modele.dh_absent || "Aucun groupe renseigné dans le RSET."));
         return carte;
       }
+      if (ev.groupes.length > 1) carte.append(creer("p", "note", texteGroupes(ev)));
       const liste = creer("ul", "groupes-dh");
       for (const g of ev.groupes) {
         const li = creer("li");
         const ligne = creer("div", "ligne-groupe");
         ligne.append(
-          creer("span", "nom-groupe", g.nom),
+          creer("span", "nom-groupe", nomGroupe(noeud, g)),
           creer("span", "valeur-groupe",
             `${g.dh === null ? "–" : formatNombre(g.dh)} / ${g.dh_max === null ? "–" : formatNombre(g.dh_max)}${ESP}${ev.def.unite}`),
           pastilleStatut(g.statut, "reglementaire")
         );
         li.append(ligne, jauge(g.dh, g.dh_max, niveauExigence({ valeur: g.dh, seuil: g.dh_max, statut: g.statut })));
-        if (g.inconfort) li.append(creer("span", "badge badge-alerte", "Inconfort d'été signalé par le RSET"));
+        if (g.inconfort) {
+          li.append(creer("span", "badge badge-alerte", g.statut === "conforme" && g.dh > REGLAGES.dh_seuil_bas
+            ? `DH > ${formatNombre(REGLAGES.dh_seuil_bas)}${ESP}${ev.def.unite} : inconfort signalé par le RSET (n'est pas un dépassement du seuil)`
+            : "Inconfort signalé par le RSET"));
+        }
         liste.append(li);
       }
       carte.append(liste);
@@ -365,10 +378,10 @@ const OngletIndicateurs = (() => {
 
   /* ---------- Risques ---------- */
 
-  // Écarts à surveiller, du plus risqué au moins risqué. sources : [{ nom, indicateurs }]
+  // Écarts à surveiller, du plus risqué au moins risqué. sources : bâtiments ou zones
   function risques(sources) {
     return sources
-      .flatMap((s) => CalculsGraphiques.ecartsSeuils(s.indicateurs).map((e) => ({ ...e, source: s.nom, niveau: CalculsGraphiques.niveauMarge(e) })))
+      .flatMap((s) => CalculsGraphiques.ecartsSeuils(s.indicateurs).map((e) => ({ ...e, source: s.nom, noeud: s, niveau: CalculsGraphiques.niveauMarge(e) })))
       .filter((e) => ["alerte", "forte", "depasse"].includes(e.niveau))
       .sort((a, b) => b.ecart - a.ecart);
   }
@@ -385,6 +398,7 @@ const OngletIndicateurs = (() => {
       li.dataset.famille = e.famille;
       const nom = creer("span", "nom-risque", e.libelle);
       if (avecSource) nom.append(creer("span", "source-risque", e.source));
+      if (e.groupe) nom.append(creer("span", "source-risque", nomGroupe(e.noeud, e.groupe)));
       const absolu = formatNombre(Math.abs(e.valeur - e.seuil), e.decimales);
       const texte = e.niveau === "depasse"
         ? `Dépassement de ${formatNombre(e.ecart, 1)}${ESP}%, soit ${absolu}${ESP}${e.unite} au-dessus du seuil`
@@ -414,9 +428,9 @@ const OngletIndicateurs = (() => {
     return bandeau;
   }
 
-  function grilleExigences(evaluations, mode) {
+  function grilleExigences(evaluations, mode, noeud) {
     const g = creer("div", "exigences");
-    for (const ev of evaluations) g.append(carteExigence(ev, mode));
+    for (const ev of evaluations) g.append(carteExigence(ev, mode, noeud));
     return g;
   }
 
@@ -587,8 +601,7 @@ const OngletIndicateurs = (() => {
   }
 
   // Heures d'inconfort de chaque groupe, lues dans le RSET (mêmes colonnes que la fiche PDF).
-  // groupes : groupes_dh du nœud ; nomGroupe : libellé de la ligne
-  function tableauInconfort(groupes, nomGroupe) {
+  function tableauInconfort(noeud, groupes) {
     const colonne = (titre) => [titre, null, EvaluationIndicateurs.familleDe("dh")];
     const { enveloppe, tbody } = creerTableau("tableau tableau-inconfort", [
       colonne("Groupe"),
@@ -600,7 +613,7 @@ const OngletIndicateurs = (() => {
     const cellule = (n, dec = 0) => creer("td", "nombre", n === null || n === undefined ? "–" : formatNombre(n, dec));
     for (const g of groupes) {
       const tr = creer("tr");
-      tr.append(creer("th", null, nomGroupe(g)), cellule(g.dh, 1), cellule(g.nb_h_inconf), cellule(g.nb_h_inconf_1), cellule(g.nb_h_inconf_2));
+      tr.append(creer("th", null, nomGroupe(noeud, g)), cellule(g.dh, 1), cellule(g.nb_h_inconf), cellule(g.nb_h_inconf_1), cellule(g.nb_h_inconf_2));
       tbody.append(tr);
     }
     return enveloppe;
@@ -610,10 +623,7 @@ const OngletIndicateurs = (() => {
   function sectionInconfort(noeud) {
     const groupes = noeud.indicateurs.groupes_dh || [];
     if (groupes.length === 0) return [];
-    // Bâtiment à plusieurs zones : la zone précède le groupe, comme dans la fiche PDF
-    const zones = noeud.type === "batiment" && noeud.zones.length > 1 ? noeud.zones : [];
-    const nomGroupe = (g) => [zones.find((z) => z.index === g.zone)?.nom, g.nom].filter(Boolean).join(" / ");
-    return [section("Heures d'inconfort", tableauInconfort(groupes, nomGroupe))];
+    return [section("Heures d'inconfort", tableauInconfort(noeud, groupes))];
   }
 
   // Tableau des écarts du projet : une ligne par bâtiment, une colonne par exigence
@@ -636,6 +646,7 @@ const OngletIndicateurs = (() => {
           creer("span", "seuil-cellule", e.valeur === null || e.seuil === null ? "" :
             `${formatNombre(e.valeur, e.decimales)} / ${formatNombre(e.seuil, e.decimales)}`)
         );
+        if (e.groupe) chiffres.append(creer("span", "groupe-cellule", nomGroupe(b, e.groupe)));
         td.append(logoNiveau(niveau, niveaux[niveau]), chiffres);
         td.title = `${e.libelle} : ${niveaux[niveau].libelle}`;
         tr.append(td);
@@ -676,7 +687,7 @@ const OngletIndicateurs = (() => {
           ...(Etat.modele.rset_seul ? [] : sectionJalonsProjet(batiments)),
           section("Calcul des seuils", calculSeuils(entrees, entrees.length > 1, avecPlusieursZones(batiments))),
           section("Écarts aux seuils", legendeFamilles(), legendeMarges(niveauxMarge("reglementaire")), tableauProjet(),
-            creer("p", "note", "Écart = (valeur − seuil) / seuil ; valeur / seuil en dessous. DH : groupe le plus proche de son seuil. Détail en sélectionnant un bâtiment. Unités : Ic en " + UNITE_IC + ", Bbio en points, Cep et Cep,nr en kWhep/m²/an, DH en °C.h.")),
+            creer("p", "note", "Écart = (valeur − seuil) / seuil ; valeur / seuil en dessous. DH : groupe le plus proche de son seuil, nommé dans la cellule. Détail en sélectionnant un bâtiment. Unités : Ic en " + UNITE_IC + ", Bbio en points, Cep et Cep,nr en kWhep/m²/an, DH en °C.h.")),
           section("Risques", listeRisques(liste, nbBat > 1, "reglementaire")),
           ...sectionCef(batiments.map((b) => ({ indicateurs: b.indicateurs, titre: b.nom }))),
           section("Composition de l'Ic", ...compositions, creer("p", "note", NOTE_COMPOSITION))
@@ -692,7 +703,7 @@ const OngletIndicateurs = (() => {
           ...(Etat.modele.rset_seul ? [] : sectionJalons(noeud)),
           section("Calcul des seuils", calculSeuils(entrees, false, noeud.zones.length > 1)),
           section("Risques", listeRisques(liste, false, "reglementaire")),
-          section("Exigences réglementaires", legendeFamilles(), grilleExigences(evaluations, "reglementaire")),
+          section("Exigences réglementaires", legendeFamilles(), grilleExigences(evaluations, "reglementaire", noeud)),
           ...sectionCef([{ indicateurs: noeud.indicateurs, titre: noeud.nom },
             ...(noeud.zones.length > 1 ? noeud.zones.map((z) => ({ indicateurs: z.indicateurs, titre: z.nom })) : [])]),
           ...sectionInconfort(noeud),
@@ -711,7 +722,7 @@ const OngletIndicateurs = (() => {
           ...(Etat.modele.rset_seul ? [] : sectionJalons(noeud)),
           section("Calcul des seuils", calculSeuils([{ zone: noeud, batiment: parent, titre: noeud.nom }], false, false)),
           section("Risques", listeRisques(liste, false, "information")),
-          section("Valeurs de la zone", legendeFamilles(), grilleExigences(evaluations, "information")),
+          section("Valeurs de la zone", legendeFamilles(), grilleExigences(evaluations, "information", noeud)),
           ...sectionCef([{ indicateurs: noeud.indicateurs, titre: noeud.nom }]),
           ...sectionInconfort(noeud),
           section("Composition de l'Ic", composition(noeud.indicateurs, true), creer("p", "note", NOTE_COMPOSITION))

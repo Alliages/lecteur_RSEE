@@ -9,7 +9,7 @@
 
 const REGLAGES = {
   // Version affichée (doit rester identique au fichier VERSION)
-  version: "0.9.23",
+  version: "0.9.24",
 
   // Extensions acceptées à l'import
   extensions_acceptees: [".xml"],
@@ -76,11 +76,18 @@ const REGLAGES = {
   // Somme de l'Ic signalée si l'écart dépasse la plus grande de ces tolérances (arrondis exclus)
   tolerance_somme: { absolue: 0.5, relative: 0.002 },
 
+  // Sref d'une zone différente entre RSEnv et RSET : signalée au-delà de cet écart relatif
+  tolerance_sref: 0.01,
+
+  // Seuil bas des degrés-heures de la RE2020 (°C.h) : au-delà, le RSET signale l'inconfort d'un
+  // groupe, même si son DH respecte son DH max
+  dh_seuil_bas: 350,
+
   // Place laissée au-delà de la plus grande valeur : barres d'écart et jauges
   echelle_ecarts: 1.05,
   echelle_jauge: 1.15,
 
-  // Libellés des messages d'erreur à l'import
+  // Libellés des messages d'erreur à l'import, et du DH absent
   messages: {
     extension: "Le fichier doit être un RSEE au format XML (.xml).",
     zip: "Ce fichier est une archive compressée : décompressez-la puis ouvrez le fichier .xml qu'elle contient.",
@@ -89,5 +96,8 @@ const REGLAGES = {
     rset_seul: "Ce fichier ne contient ni partie environnementale (RSEnv) ni bâtiment décrit dans le RSET : il ne peut pas être lu.",
     rsenv_absent: "Partie environnementale (RSEnv) absente : ce fichier n'est pas un RSEE complet.",
     lecture: "Le fichier n'a pas pu être lu.",
+    // DH absent de tout le fichier : contrôle du fichier et carte DH
+    dh_rt2012: "RSET RT2012 : pas de DH dans ce fichier, le confort d'été y est exprimé par la Tic.",
+    dh_absent: "Aucun DH dans le RSET : confort d'été non vérifiable.",
   },
 };

@@ -7,7 +7,7 @@
 
 const OngletSynthese = (() => {
   const {
-    ICONES, FONDS_TUILES, ESP, el, formatSigne, creer, pastilleIcone, pastilles, decrire,
+    ICONES, FONDS_TUILES, ESP, el, formatNombre, formatSigne, nomGroupe, creer, pastilleIcone, pastilles, decrire,
     niveauxMarge, logoNiveau, legendeMarges, legendeFamilles,
   } = Commun;
 
@@ -43,8 +43,8 @@ const OngletSynthese = (() => {
     el.detail.replaceChildren(...blocs);
   }
 
-  // Une ligne : barre partant du seuil (au centre), valeur, logo et niveau
-  function ligneEcart(e, borne, niveaux) {
+  // Une ligne : barre partant du seuil (au centre), valeur, logo et niveau ; DH : groupe retenu en dessous
+  function ligneEcart(e, borne, niveaux, noeud) {
     const niveau = CalculsGraphiques.niveauMarge(e);
     const def = niveaux[niveau];
     const ligne = creer("div", "ligne-ecart niveau-" + niveau);
@@ -75,6 +75,10 @@ const OngletSynthese = (() => {
       creer("span", "nom-ecart", e.libelle), piste,
       creer("span", "valeur-ecart", e.ecart === null ? "–" : `${formatSigne(e.ecart, 1)}${ESP}%`), etat
     );
+    if (e.groupe) {
+      ligne.append(creer("span", "groupe-ecart",
+        `${nomGroupe(noeud, e.groupe)}${ESP}: ${formatNombre(e.valeur, e.decimales)} / ${formatNombre(e.seuil, e.decimales)}${ESP}${e.unite}`));
+    }
     return ligne;
   }
 
@@ -83,7 +87,7 @@ const OngletSynthese = (() => {
   function carteEcartsSeuils(noeud, parent) {
     if (noeud.type === "parcelle") return null;
     const sources = noeud.type === "projet" ? Etat.modele.batiments : [noeud];
-    const groupes = sources.map((s) => ({ nom: s.nom, ecarts: CalculsGraphiques.ecartsSeuils(s.indicateurs) }));
+    const groupes = sources.map((s) => ({ nom: s.nom, noeud: s, ecarts: CalculsGraphiques.ecartsSeuils(s.indicateurs) }));
     const valeurs = groupes.flatMap((g) => g.ecarts).map((e) => e.ecart).filter((v) => v !== null);
     if (valeurs.length === 0) return null;
     // Échelle commune à toutes les lignes, symétrique autour du seuil
@@ -99,9 +103,9 @@ const OngletSynthese = (() => {
     for (const g of groupes) {
       if (groupes.length > 1) carte.append(creer("h4", "sous-titre-infos", g.nom));
       carte.append(reperes.cloneNode(true));
-      for (const e of g.ecarts) carte.append(ligneEcart(e, borne, niveaux));
+      for (const e of g.ecarts) carte.append(ligneEcart(e, borne, niveaux, g.noeud));
     }
-    const note = "Écart = (valeur − seuil) / seuil, seuils lus dans le RSEE. DH : groupe le plus défavorable.";
+    const note = "Écart = (valeur − seuil) / seuil, seuils lus dans le RSEE. DH : groupe le plus défavorable, nommé sous la barre.";
     carte.append(creer("p", "note", noeud.type === "zone"
       ? note + ` Valeurs de zone pour information : les exigences Ic, Bbio et Cep s'appliquent au bâtiment${parent ? " « " + parent.nom + " »" : ""}.`
       : note));

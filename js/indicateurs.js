@@ -120,15 +120,16 @@ const EvaluationIndicateurs = (() => {
         statut: statut(g.dh, g.dh_max),
         ecart: ecart(g.dh, g.dh_max),
       }));
-      // Statut global : dépassé si un groupe dépasse, absent si aucun groupe renseigné
+      // Statut global : dépassé si un groupe dépasse, conforme si tous les groupes le sont,
+      // absent si aucun groupe ou si l'un d'eux n'est pas renseigné
       let global = "absent";
       if (groupes.some((g) => g.statut === "depasse")) global = "depasse";
-      else if (groupes.some((g) => g.statut === "conforme")) global = "conforme";
-      // Groupe le plus proche (ou le plus au-delà) de son seuil, pour les synthèses
-      const pire = groupes
+      else if (groupes.length && groupes.every((g) => g.statut === "conforme")) global = "conforme";
+      // Groupe le plus proche (ou le plus au-delà) de son seuil, pour les synthèses ; aucun sans verdict
+      const pire = global === "absent" ? null : groupes
         .filter((g) => g.statut !== "absent")
-        .sort((a, b) => b.dh / b.dh_max - a.dh / a.dh_max)[0] || null;
-      return { def, statut: global, groupes, valeur: pire ? pire.dh : null, seuil: pire ? pire.dh_max : null };
+        .sort((a, b) => b.dh / b.dh_max - a.dh / a.dh_max)[0];
+      return { def, statut: global, groupes, groupe: pire, valeur: pire ? pire.dh : null, seuil: pire ? pire.dh_max : null };
     }
     const valeur = ind[def.valeur] ?? null;
     // Seuil du jalon du PC (ind.jalon_pc, posé par js/lecture.js) quand il n'est pas 2022 et que

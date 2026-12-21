@@ -230,7 +230,19 @@ def statuts_reference(ind, groupes, jalon=None):
     res = [st(ind.get("ic_construction"), seuil_ic("ic_construction")), st(ind.get("ic_energie"), seuil_ic("ic_energie"))]
     res += [st(ind.get(v), ind.get(s)) for v, s in (("bbio", "bbio_max"), ("cep", "cep_max"), ("cep_nr", "cep_nr_max"))]
     dh = [st(g["dh"], g["dh_max"]) for g in groupes]
-    res.append("depasse" if "depasse" in dh else ("conforme" if "conforme" in dh else "absent"))
+    # Un groupe non renseigné empêche de conclure, sauf dépassement sur un autre groupe
+    res.append("depasse" if "depasse" in dh else ("absent" if not dh or "absent" in dh else "conforme"))
+    return res
+
+
+def ecarts_sref_reference(racine, tolerance=0.01):
+    """Index des zones dont la Sref diffère de plus de 1 % entre RSEnv et RSET (sorties D)."""
+    sorties = {texte(z, "Index"): nombre(z, "O_SREF") for z in racine.iter("Sortie_Zone_D")}
+    res = []
+    for z in racine.findall("RSEnv/entree_projet/batiment/zone"):
+        sref, sref_rset = nombre(z, "sref"), sorties.get(texte(z, "index"))
+        if sref and sref_rset and abs(sref_rset - sref) / sref > tolerance:
+            res.append(texte(z, "index"))
     return res
 
 

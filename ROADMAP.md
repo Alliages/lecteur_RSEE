@@ -57,6 +57,7 @@ Seule liste de suivi du projet. Cocher au fil des versions et reporter dans CHAN
 - [x] Indicateurs réglementaires avec seuil et écart : Ic construction, Ic énergie, Bbio, Cep, Cep,nr, DH
 - [x] Couleur par famille d'indicateurs (bioclimatique, énergie, carbone, confort d'été), hors graphiques du HUB
 - [x] Heures d'inconfort par groupe (t° d'inconfort, +1°, +2°)
+- [x] DH : groupe retenu nommé à chaque niveau, DH manquants et Sref différente entre RSEnv et RSET signalés, verdict « Non renseigné » si un groupe n'a pas de DH (0.9.24)
 - [x] Contour marqué des exigences à risque (marge < 10 %, < 5 %, dépassement)
 - [x] Indicateurs pédagogiques : Ic composants, énergie, eau, chantier, bâtiment ; StockC ; UDD ; Ic ded
 - [x] Synthèse visuelle conforme / non conforme, écarts et risques (marge < 10 %, < 5 %)

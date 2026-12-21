@@ -2,7 +2,7 @@
 
 <img src="images/logo.svg" alt="Logo" width="120">
 
-[![Version](https://img.shields.io/badge/version-0.9.23-af1d29.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.24-af1d29.svg)](CHANGELOG.md)
 [![Licence](https://img.shields.io/github/license/Alliages/lecteur_RSEE.svg)](LICENSE)
 [![Tout en local](https://img.shields.io/badge/traitement-100%25%20local-brightgreen.svg)](#confidentialité)
 [![Page](https://img.shields.io/badge/page-en%20ligne-ff6800.svg)](https://alliages.github.io/lecteur_RSEE/)
@@ -49,8 +49,11 @@ qu'un XML qui n'est pas un RSEE : un message explique le problème.
 
 Un **RSET seul** (partie thermique, sans partie environnementale) est aussi lu, avec le même affichage :
 bâtiments et zones viennent du RSET, avec Bbio, Cep, Cep,nr et DH ; Ic, composants, services et parcelle
-restent « non renseigné ». Le contrôle du fichier (Synthèse du projet) le signale, et indique à quelle zone
-chaque groupe DH a été rattaché, d'après la structure du RSET, à vérifier.
+restent « non renseigné ». Le contrôle du fichier (Synthèse du projet) le signale.
+
+Le **DH** est enregistré par groupe, et non par zone ou par bâtiment : l'outil retient le groupe le plus proche
+de son seuil et le nomme. Le contrôle du fichier signale un DH absent (RSET RT2012 compris), un groupe sans DH
+ou mal rattaché à sa zone, et une Sref différente de plus de 1 % entre RSEnv et RSET.
 
 ## Les onglets
 

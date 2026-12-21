@@ -1,5 +1,23 @@
 # CHANGELOG — lecteur_RSEE
 
+## 0.9.24 — 2026-12-21
+
+DH : groupe nommé à chaque niveau, DH manquants et études différentes signalés.
+
+- Le DH est enregistré par groupe, jamais par zone ni par bâtiment. Le groupe retenu (le plus proche de son
+  DH max) est maintenant nommé dans la Synthèse, le tableau du projet et les risques, précédé de sa zone si le
+  bâtiment en a plusieurs.
+- Carte DH : même libellé « zone / groupe », et étendue des DH quand il y a plusieurs groupes.
+- Badge d'inconfort reformulé : un DH au-delà de 350 °C.h n'est pas un dépassement du seuil.
+- Verdict : « Non renseigné » dès qu'un groupe n'a pas de DH ou de DH max, sauf si un autre groupe dépasse.
+  Il pouvait être « Conforme ». Aucune valeur n'est alors retenue ; le détail reste sur la carte DH.
+- Contrôle du fichier, nouvelles alertes : RSET RT2012 (Tic à la place du DH), aucun DH, groupe des entrées
+  sans DH, groupe absent des entrées, bâtiment différent entre entrées et sorties, DH ou DH max vide, Sref
+  différente de plus de 1 % entre RSEnv et RSET.
+- RSET seul : le rattachement des groupes aux zones n'est plus « à vérifier » quand entrées et sorties concordent.
+- Valeurs et verdicts DH inchangés sur les 41 RSEE et RSET disponibles.
+- Tests : 12 RSEE synthétiques pour les DH ; Sref, noms de groupes et badges vérifiés sur chaque RSEE.
+
 ## 0.9.23 — 2026-12-21
 
 Jalons RE2020 : seuils Ic construction estimés corrigés.

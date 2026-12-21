@@ -191,21 +191,22 @@ const LectureRSEE = (() => {
     return res;
   }
 
-  // Groupes décrits dans les entrées du RSET : { index de groupe: { zone, batiment } }
+  // Groupes décrits dans les entrées du RSET : { index de groupe: { zone, batiment, element } }
   function groupesEntreeRSET(racine) {
     const res = {};
     const collection = suivre(racine, REGLAGES.blocs.energie + "/Entree_Projet/Batiment_Collection");
     for (const b of enfants(collection, "Batiment")) {
       for (const z of enfants(enfant(b, "Zone_Collection"), "Zone")) {
         for (const g of enfants(enfant(z, "Groupe_Collection"), "Groupe")) {
-          res[texte(g, "Index")] = { zone: texte(z, "Index"), batiment: texte(b, "Index") };
+          res[texte(g, "Index")] = { zone: texte(z, "Index"), batiment: texte(b, "Index"), element: g };
         }
       }
     }
     return res;
   }
 
-  // Un enregistrement DH d'un groupe (sortie D), rattaché à une zone et un bâtiment
+  // Un enregistrement DH d'un groupe (sortie D), rattaché à une zone et un bâtiment.
+  // Lu sur un groupe des entrées, qui n'a pas ces balises : toutes les valeurs sont null.
   function lireGroupeDH(g, batiment, zone, inconfort) {
     const index = texte(g, "Index");
     return {
@@ -226,9 +227,13 @@ const LectureRSEE = (() => {
 
   // Résultats thermiques du RSET : Bbio (sorties B), Cep et Cep,nr (sorties C)
   // par bâtiment et par zone ; DH par groupe (sorties D).
-  // alertes : rattachements de groupes à leur zone incertains ou impossibles.
+  // alertes : DH absents, rattachements de groupes à leur zone incertains ou impossibles.
+  // dh_absent : raison de l'absence de DH dans tout le fichier, sinon null.
   function indicateursRSET(racine) {
-    const res = { batiments: {}, zones: {}, groupes: [], modulations: {}, alertes: [] };
+    const res = {
+      batiments: {}, zones: {}, groupes: [], modulations: {}, sref_zones: {}, alertes: [],
+      dh_absent: null, rattachement_incertain: false,
+    };
     const sortie = suivre(racine, REGLAGES.blocs.energie + "/Sortie_Projet");
     const ajouter = (cible, index, valeurs) => {
       cible[index] = Object.assign(cible[index] || {}, valeurs);
@@ -279,16 +284,22 @@ const LectureRSEE = (() => {
     const entree = groupesEntreeRSET(racine);
 
     // DH : un enregistrement par groupe, rattaché à la zone et au bâtiment qui le contiennent
-    // dans les sorties D. Un rattachement qui contredit les entrées du RSET est signalé.
+    // dans les sorties D. Un rattachement que les entrées du RSET ne confirment pas est signalé.
+    const nommer = (g) => `Groupe ${g.index} (${g.nom})${g.zone === null ? "" : `, zone ${g.zone}`}`;
     for (const b of enfants(enfant(sortie, "Sortie_Batiment_D_Collection"), "Sortie_Batiment_D")) {
       for (const z of enfants(enfant(b, "Sortie_Zone_D_Collection"), "Sortie_Zone_D")) {
+        res.sref_zones[texte(z, "Index")] = nombre(z, "O_SREF");
         for (const g of enfants(enfant(z, "Sortie_Groupe_D_Collection"), "Sortie_Groupe_D")) {
           const groupe = lireGroupeDH(g, texte(b, "Index"), texte(z, "Index"), inconfort);
           const attendu = entree[groupe.index];
-          if (attendu && attendu.zone !== groupe.zone) {
+          if (!attendu) {
+            res.rattachement_incertain = true;
+            res.alertes.push(`${nommer(groupe)} : DH lu, mais groupe absent des entrées du RSET.`);
+          } else if (attendu.zone !== groupe.zone || attendu.batiment !== groupe.batiment) {
+            res.rattachement_incertain = true;
             res.alertes.push(
-              `Groupe ${groupe.index} (${groupe.nom}) : placé dans la zone ${groupe.zone} par les sorties du RSET, ` +
-              `mais dans la zone ${attendu.zone} par ses entrées. Rattachement à la zone ${groupe.zone} à vérifier.`
+              `Groupe ${groupe.index} (${groupe.nom}) : placé dans la zone ${groupe.zone} du bâtiment ${groupe.batiment} par les sorties du RSET, ` +
+              `mais dans la zone ${attendu.zone} du bâtiment ${attendu.batiment} par ses entrées. Rattachement à la zone ${groupe.zone} à vérifier.`
             );
           }
           res.groupes.push(groupe);
@@ -304,11 +315,34 @@ const LectureRSEE = (() => {
       lus.add(index);
       const attendu = entree[index];
       const groupe = lireGroupeDH(g, attendu ? attendu.batiment : null, attendu ? attendu.zone : null, inconfort);
+      res.rattachement_incertain = true;
       res.alertes.push(
         attendu
           ? `Groupe ${index} (${groupe.nom}) : absent des sorties par zone du RSET, rattaché à la zone ${attendu.zone} d'après ses entrées. À vérifier.`
           : `Groupe ${index} (${groupe.nom}) : DH lus, mais le groupe n'a pu être rattaché à aucune zone.`
       );
+      res.groupes.push(groupe);
+    }
+
+    // Aucun DH dans le fichier : une seule alerte, avec la raison
+    if (res.groupes.length === 0) {
+      const tic = sortie && sortie.getElementsByTagName("O_Tic").length > 0;
+      res.dh_absent = tic ? REGLAGES.messages.dh_rt2012 : REGLAGES.messages.dh_absent;
+      res.alertes.push(res.dh_absent);
+      return res;
+    }
+    // DH ou DH max vide : la conformité du groupe n'est pas vérifiable
+    for (const g of res.groupes) {
+      const manque = [g.dh === null ? "DH" : null, g.dh_max === null ? "DH max" : null].filter(Boolean);
+      if (manque.length) {
+        res.alertes.push(`${nommer(g)} : ${manque.join(" et ")} absent${manque.length > 1 ? "s" : ""}, conformité non vérifiable.`);
+      }
+    }
+    // Groupes des entrées sans DH : gardés sans valeur, pour que le verdict en tienne compte
+    for (const [index, attendu] of Object.entries(entree)) {
+      if (lus.has(index)) continue;
+      const groupe = lireGroupeDH(attendu.element, attendu.batiment, attendu.zone, inconfort);
+      res.alertes.push(`${nommer(groupe)} : décrit dans les entrées du RSET, mais sans DH.`);
       res.groupes.push(groupe);
     }
     return res;
@@ -691,6 +725,7 @@ const LectureRSEE = (() => {
     const ascenseurs = ascenseursRSET(racine);
     // Indicateurs d'enveloppe (entrées du RSET), par bâtiment et par zone : js/enveloppe.js
     const enveloppe = EnveloppeRSET.lire(racine, REGLAGES.blocs.energie);
+    modele.dh_absent = thermique.dh_absent;
     const alertesIndicateurs = [];
     for (const b of modele.batiments) {
       b.informations = admin.batiments[b.index] || {};
@@ -735,14 +770,28 @@ const LectureRSEE = (() => {
       }
     }
 
-    // RSET seul : la lecture est partielle, et le rattachement des groupes aux zones vient du seul RSET
+    // Sref différente entre RSEnv et RSET : les DH viennent peut-être d'une autre version de l'étude
+    if (!rsetSeul) {
+      for (const z of modele.batiments.flatMap((b) => b.zones)) {
+        const srefRSET = thermique.sref_zones[z.index];
+        if (!(z.sref > 0 && srefRSET > 0)) continue;
+        const ecart = (srefRSET - z.sref) / z.sref;
+        if (Math.abs(ecart) <= REGLAGES.tolerance_sref) continue;
+        alertesIndicateurs.push(
+          `Zone ${z.index} : Sref de ${Format.nombre(z.sref, 1)} m² dans le RSEnv et de ${Format.nombre(srefRSET, 1)} m² dans le RSET ` +
+          `(${Format.signe(ecart * 100)} %). Les DH peuvent venir d'une autre version de l'étude.`
+        );
+      }
+    }
+
+    // RSET seul : la lecture est partielle ; rattachement des groupes donné si un contrôle a échoué
     const alertesRSET = [];
     if (rsetSeul) {
       alertesRSET.push(
         "RSET seul (pas de partie environnementale RSEnv) : bâtiments et zones lus dans le RSET ; " +
         "Ic, composants, services et parcelle absents."
       );
-      if (thermique.groupes.length) {
+      if (thermique.rattachement_incertain) {
         const nomZone = (iz) => (iz in noms.zones ? `zone ${iz} (${noms.zones[iz]})` : `zone ${iz}`);
         alertesRSET.push(
           "Groupes DH rattachés aux zones d'après la structure du RSET, à vérifier : " +

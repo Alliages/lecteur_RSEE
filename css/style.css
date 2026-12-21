@@ -636,7 +636,8 @@ button { font: inherit; color: inherit; }
 .chiffres-cellule { display: inline-flex; flex-direction: column; vertical-align: middle; line-height: 1.2; }
 .synthese tbody tr + tr { border-top: 1.5px solid var(--filet); }
 .valeur-cellule { font-weight: 700; }
-.seuil-cellule { font-size: 12px; color: var(--texte-doux); }
+.seuil-cellule, .groupe-cellule { font-size: 12px; color: var(--texte-doux); }
+.groupe-cellule { max-width: 130px; white-space: normal; overflow-wrap: anywhere; }
 
 /* ---------- Onglet Informations ---------- */
 
@@ -834,6 +835,8 @@ th[aria-sort="descending"] .tri::after { content: " ↓"; opacity: 1; }
 .reperes-ecart span:first-child { grid-column: 2; grid-row: 1; justify-self: start; }
 .reperes-ecart span:last-child { grid-column: 2; grid-row: 1; justify-self: end; }
 .nom-ecart { font-weight: 700; }
+/* DH : groupe retenu, sous la ligne */
+.groupe-ecart { grid-column: 1 / -1; font-size: 13px; }
 .valeur-ecart { font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
 .etat-ecart { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
 

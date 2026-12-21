@@ -191,7 +191,7 @@ const CalculsGraphiques = (() => {
   /* ---------- Écarts aux seuils ---------- */
 
   // Écart (valeur − seuil) / seuil en %, positif au-dessus du seuil.
-  // Seuils lus dans le RSEE ; DH : groupe le plus défavorable.
+  // Seuils lus dans le RSEE ; DH : groupe le plus défavorable (groupe : son enregistrement, null sinon).
   function ecartsSeuils(ind) {
     return R.ecarts.map((e) => {
       const def = INDICATEURS.exigences.find((x) => x.cle === e.cle);
@@ -199,7 +199,7 @@ const CalculsGraphiques = (() => {
       const calculable = ev.valeur !== null && ev.seuil !== null && ev.seuil !== 0;
       return {
         cle: e.cle, libelle: e.libelle, couleur: e.couleur, famille: def.famille, unite: def.unite, decimales: def.decimales,
-        valeur: ev.valeur, seuil: ev.seuil, statut: ev.statut,
+        valeur: ev.valeur, seuil: ev.seuil, statut: ev.statut, groupe: ev.groupe ?? null,
         ecart: calculable ? ((ev.valeur - ev.seuil) / ev.seuil) * 100 : null,
       };
     });
