@@ -1100,6 +1100,21 @@ th[aria-sort="descending"] .tri::after { content: " ↓"; opacity: 1; }
 .erreur-export { margin: 0; }
 .export-graphique[hidden], .bouton-export[hidden] { display: none; }
 
+/* Éligibilité à la base du HUB : bouton discret sous les graphiques, puis liste des filtres */
+.bouton-eligibilite { margin-top: 26px; border-color: var(--contour-doux); color: var(--texte-doux); font-weight: 400; }
+.carte-filtres h3:focus { outline: none; }
+.carte-filtres > .bouton-export { margin-top: 12px; }
+.verdict-eligibilite { margin: 0 0 12px; font-weight: 800; }
+.liste-criteres { list-style: none; margin: 0; padding: 0; }
+.critere { display: flex; align-items: flex-start; gap: 12px; }
+.critere + .critere { margin-top: 12px; padding-top: 12px; border-top: 1.5px solid var(--filet); }
+.critere p { margin: 0; overflow-wrap: anywhere; }
+.critere-titre { font-weight: 700; }
+.critere-detail { font-size: 14px; color: var(--texte-doux); }
+.carte-filtres .defilement { margin-top: 16px; }
+.tableau-doublons p { margin: 0; }
+.tableau-doublons .absent { color: var(--texte-doux); }
+
 /* Légende des contributeurs : le cadre regroupe ce qui compte dans l'Ic construction */
 .legende-contributeurs {
   display: flex;

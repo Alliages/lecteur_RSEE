@@ -97,6 +97,15 @@ Ordre : contributeurs, lots, écarts aux seuils, DH, sous-lots, types de fiches,
 - [x] Couleurs de la feuille de style toutes en variables, liserés décoratifs retirés (0.9.10)
 - [x] Graphiques nommés pour les lecteurs d'écran, noms de projet sans espace non tronqués sur mobile, cibles de ~44 px au doigt (0.9.16)
 
+### Éligibilité à la base du HUB
+- [x] Filtres OK / avertissement / bloquant par bâtiment, champs des doublons affichés (0.9.27)
+- [x] Accès direct `index.html?eligibilite`, tout type de fichier accepté (0.9.27)
+- [ ] Règles à confirmer avec Mehdi : contraintes d'extraction vers DBeaver, règles codées dans le Power BI
+- [ ] Lots à 0 mais renseignés par étape du cycle de vie : le Power BI les compte-t-il comme vides ?
+- [ ] `dateEtude` : lue dans les logiciels de Datas_Comp (une ou deux dates), champ retenu par la base à confirmer
+- [ ] Renommage du fichier : proposer un nom normalisé (convention à définir)
+- [ ] Doublons : comparer les champs affichés à ceux de la base
+
 ## Plus tard (idées)
 - [ ] Histogramme multi-indicateurs : en attente de la validation de `donnees/indicateurs_acv_RSEE.csv`
 - [ ] Impact Ic par composant et tri par impact : recalcul de la pondération dynamique à partir des valeurs par module (point délicat ; Vizcab ne le fait pas pour énergie, chantier, eau ni fiches configurées)

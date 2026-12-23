@@ -226,6 +226,21 @@ const OngletGraphiques = (() => {
     return { carte, dessiner };
   }
 
+  // Bouton discret sous les graphiques ; au retour, le focus revient dessus
+  function boutonEligibilite(noeud) {
+    const b = creer("button", "bouton-export bouton-eligibilite", "Éligibilité à la base du HUB");
+    b.type = "button";
+    b.addEventListener("click", () => {
+      libererGraphiques();
+      OngletEligibilite.afficher(async () => {
+        await afficherGraphiques(noeud);
+        el.detail.querySelector(".bouton-eligibilite")?.focus();
+      });
+      el.detail.querySelector("h3").focus();
+    });
+    return b;
+  }
+
   async function afficherGraphiques(noeud) {
     if (noeud.type === "parcelle") {
       el.detail.replaceChildren(creer("p", "note note-encadree", "Pas de graphique pour la parcelle : sélectionnez un bâtiment ou le projet."));
@@ -251,7 +266,7 @@ const OngletGraphiques = (() => {
       vue: noeud.type === "projet" ? `Projet ${Etat.modele.projet.nom}` : noeud.nom,
     };
     const cartes = TracesGraphiques.liste(entitesDuNoeud(noeud), contexte).map((def) => carteGraphique(def, exportation));
-    el.detail.replaceChildren(...cartes.map((c) => c.carte));
+    el.detail.replaceChildren(...cartes.map((c) => c.carte), boutonEligibilite(noeud));
     // Tracé une fois les cartes dans la page : Plotly a besoin de leur largeur
     for (const c of cartes) c.dessiner();
   }

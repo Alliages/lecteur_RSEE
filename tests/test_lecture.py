@@ -388,6 +388,36 @@ def main():
                 verifier(len(lus) == 4 and all(abs(l - a) <= 1e-4 for l, a in zip(lus, attendus)),
                          f"estimation {nom} depuis RE{(2022, 2025)[k]} : {lus}, attendu {attendus}")
 
+        print("2 septies ter. Éligibilité à la base du HUB : filtres")
+        pleins = {str(k): {"ic": 10, "phases": {}} for k in range(1, 14)}
+        sans = lambda *refs: {k: v for k, v in pleins.items() if k not in refs}
+        ind_ok = {"ic_construction": 700, "ic_construction_max": 740, "ic_energie": 100, "ic_energie_max": 160, "jalon_pc": 2022}
+        cas_eligibilite = [  # nom, lots, indicateurs modifiés, niveaux attendus : lots, Ic construction, Ic énergie
+            ("tout bon", pleins, {}, ["ok", "ok", "ok"]),
+            ("lot 1 absent", sans("1"), {}, ["ok", "ok", "ok"]),
+            ("lot 9 absent", sans("9"), {}, ["bloquant", "ok", "ok"]),
+            ("lot 9 à 0", {**pleins, "9": {"ic": 0, "phases": {}}}, {}, ["bloquant", "ok", "ok"]),
+            ("lot 9 à 0, phases renseignées", {**pleins, "9": {"ic": 0, "phases": {"B": 3}}}, {}, ["avertissement", "ok", "ok"]),
+            ("lots 12 et 13 absents", sans("12", "13"), {}, ["avertissement", "ok", "ok"]),
+            ("lots 9 et 13 absents", sans("9", "13"), {}, ["bloquant", "ok", "ok"]),
+            ("valeur égale au seuil", pleins, {"ic_construction": 740}, ["ok", "ok", "ok"]),
+            ("Ic construction dépassé", pleins, {"ic_construction": 741}, ["ok", "bloquant", "ok"]),
+            ("Ic énergie dépassé", pleins, {"ic_energie": 161}, ["ok", "ok", "bloquant"]),
+            ("seuil 2022 donné, plus haut que celui du PC", pleins,
+             {"jalon_pc": 2025, "ic_construction_max": 650, "ic_construction_max_2022": 740}, ["ok", "ok", "ok"]),
+            ("PC 2025 sans seuil 2022, dépassé", pleins, {"jalon_pc": 2025, "ic_construction_max": 650}, ["ok", "avertissement", "ok"]),
+            ("PC 2025, seuil du RSEE reconnu comme celui de 2022", pleins,
+             {"jalon_pc": 2025, "ic_construction": 741, "ic_construction_max_estime": {"jalon_rsee": 2022}}, ["ok", "bloquant", "ok"]),
+            ("Ic énergie absent", pleins, {"ic_energie": None}, ["ok", "ok", "avertissement"]),
+            ("seuil à 0", pleins, {"ic_energie_max": 0}, ["ok", "ok", "avertissement"]),
+        ]
+        for nom, lots, modif, attendu_e in cas_eligibilite:
+            lu = page.evaluate("b => Eligibilite.filtresBatiment(b).map(f => f.niveau)", {"impacts_lots": lots, "indicateurs": {**ind_ok, **modif}})
+            verifier(lu == attendu_e, f"éligibilité, {nom} : {lu}, attendu {attendu_e}")
+        for type_fichier, attendu_e in (("RSEE", "ok"), ("RSET", "bloquant"), ("RSEnv", "bloquant")):
+            lu = page.evaluate("t => Eligibilite.bilan(Eligibilite.filtresFichier({ type_fichier: t, fichier: 'x.xml' }))", type_fichier)
+            verifier(lu == attendu_e, f"éligibilité d'un {type_fichier} : {lu}")
+
         print("2 octies. RSEE synthétique : structure inattendue, ouvertures rapprochées")
         msg = page.evaluate("REGLAGES.messages")
         with tempfile.TemporaryDirectory() as tmp:
@@ -995,6 +1025,20 @@ def main():
                 page.locator(".noeud[data-type=projet]").click()
                 page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_synthese.png")), full_page=True)
 
+                # Éligibilité à la base du HUB : page ouverte depuis les graphiques, puis retour
+                page.click("[data-onglet=graphiques]")
+                page.locator(".bouton-eligibilite").click()
+                nb_bat = page.evaluate("Etat.modele.batiments.length")
+                verifier(page.locator(".critere").count() == 2 + 3 * nb_bat + 1, f"{chemin.name} : filtres d'éligibilité affichés")
+                verifier(page.locator(".verdict-eligibilite").count() == nb_bat, f"{chemin.name} : verdict par bâtiment")
+                verifier(page.locator(".tableau-doublons tbody tr").count() == 19, f"{chemin.name} : champs des doublons")
+                verifier(page.locator(".carte-graphique").count() == 0, f"{chemin.name} : graphiques encore affichés sous l'éligibilité")
+                page.screenshot(path=str(DOSSIER_CAPTURES / (chemin.stem + "_eligibilite.png")), full_page=True)
+                page.get_by_text("Voir les graphiques").click()
+                attendre(page, "document.activeElement.classList.contains('bouton-eligibilite')")
+                verifier(page.locator(".carte-graphique").count() > 0, f"{chemin.name} : retour aux graphiques")
+                page.click("[data-onglet=synthese]")
+
             print("3 ter. Ic énergie absent : champ de saisie")
             with tempfile.TemporaryDirectory() as tmp:
                 arbre = ET.parse(rsee[0])
@@ -1245,6 +1289,52 @@ def main():
                 verifier("Lecture locale" in page.inner_text("#info-fichier"), f"{nom} : ancien fichier encore affiché")
                 verifier(page.text_content("#titre-arbre") == "Arborescence", f"{nom} : titre de l'arborescence non réinitialisé")
             page.screenshot(path=str(DOSSIER_CAPTURES / "_erreur.png"))
+
+        print("4 bis. Accès direct à l'éligibilité (index.html?eligibilite)")
+        directe = navigateur.new_page(viewport={"width": LARGEUR_ECRAN, "height": 900})
+        directe.on("pageerror", lambda e: messages_console.append(str(e)))
+        directe.goto((RACINE / "index.html").as_uri() + "?eligibilite")
+        verifier(directe.evaluate("document.getElementById('selecteur').accept") == "", "accès direct : sélection limitée aux .xml")
+        complet = rsee_dh(entrees_dh, sorties_dh).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            for nom, contenu, verdict, raison in [
+                ("etude.pdf", b"%PDF-1.7", "Fichier non chargé", msg["extension"]),
+                ("complet.xml", complet, None, "Les deux parties sont dans le fichier."),
+                ("pdf_renomme.xml", b"%PDF-1.7", "Fichier non chargé", msg["xml_invalide"]),
+                ("archive.zip", b"PK\x03\x04", "Fichier non chargé", msg["zip"]),
+                ("rsenv_seul.xml", mini_rsee("x").encode(), "Fichier non chargé", "RSET absent"),
+                ("complet_2.xml", complet, None, "Les deux parties sont dans le fichier."),
+            ]:
+                (Path(tmp) / nom).write_bytes(contenu)
+                directe.set_input_files("#selecteur", str(Path(tmp) / nom))
+                attendre(directe, f"document.querySelector('#detail .critere-detail')?.textContent.startsWith('{nom}')")
+                verifier(raison in directe.inner_text("#detail"), f"accès direct, {nom} : raison absente")
+                verifier((directe.locator(".verdict-eligibilite").first.inner_text() == "Fichier non chargé") == (verdict is not None),
+                         f"accès direct, {nom} : verdict")
+                verifier(directe.text_content("#titre-detail") == "Éligibilité" and directe.is_hidden("#message"), f"accès direct, {nom} : titre ou message")
+                if nom == "etude.pdf":
+                    directe.screenshot(path=str(DOSSIER_CAPTURES / "_eligibilite_refus.png"))
+            directe.get_by_text("Voir les graphiques").click()
+            attendre(directe, "document.querySelector('.carte-graphique')")
+            verifier(directe.get_attribute("[data-onglet=graphiques]", "aria-current") == "page", "accès direct : onglet HUB non activé")
+            verifier("eligibilite" not in directe.url, f"accès direct : adresse gardée après « Voir les graphiques » ({directe.url})")
+            # Un onglet choisi fait quitter l'accès direct : adresse, zone d'import et fichier suivant
+            for fichier_ouvert in (False, True):
+                directe.goto((RACINE / "index.html").as_uri() + "?eligibilite")
+                if fichier_ouvert:
+                    directe.set_input_files("#selecteur", str(Path(tmp) / "complet.xml"))
+                    attendre(directe, "document.querySelector('.critere')")
+                directe.click("[data-onglet=synthese]")
+                verifier(directe.url == (RACINE / "index.html").as_uri(), f"accès direct quitté : adresse {directe.url}")
+                verifier(directe.locator(".critere").count() == 0, "accès direct quitté : éligibilité encore affichée")
+                verifier(directe.evaluate("document.getElementById('selecteur').accept").startswith(".xml")
+                         and directe.text_content("#bouton-ouvrir") == "Ouvrir un RSEE", "accès direct quitté : zone d'import non rétablie")
+                verifier(directe.text_content("#texte-depot").strip() == ("complet.xml" if fichier_ouvert else "Glissez ici un fichier RSEE (.xml)…"),
+                         "accès direct quitté : texte de la zone de dépôt")
+                directe.set_input_files("#selecteur", str(Path(tmp) / "complet_2.xml"))
+                attendre(directe, "Etat.modele?.fichier === 'complet_2.xml'")
+                verifier(directe.text_content("#titre-detail") == "Synthèse", "accès direct quitté : le fichier suivant revient à l'éligibilité")
+        directe.close()
 
         if rsee:
             # Capture en largeur téléphone

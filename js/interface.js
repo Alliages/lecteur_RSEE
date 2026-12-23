@@ -13,6 +13,9 @@
   } = Commun;
 
   // Sélection courante : onglet actif, nœud et parent affichés
+  // Adresse « index.html?eligibilite » : tout fichier ouvert mène à la page d'éligibilité à la base du HUB,
+  // jusqu'à ce qu'un onglet soit choisi
+  let accesEligibilite = new URLSearchParams(location.search).has("eligibilite");
   let ongletActif = "synthese";
   let noeudCourant = null;
   let parentCourant = null;
@@ -102,18 +105,41 @@
       indicateurs: OngletIndicateurs.afficher,
       composants: OngletComposants.afficher,
       graphiques: OngletGraphiques.afficher,
+      eligibilite: () => OngletEligibilite.afficher(() => changerOnglet("graphiques")), // sans bouton dans l'en-tête
     };
     vues[ongletActif](noeudCourant, parentCourant);
   }
 
-  function changerOnglet(nom) {
+  function activerOnglet(nom) {
     ongletActif = nom;
     for (const o of el.onglets) {
       if (o.dataset.onglet === nom) o.setAttribute("aria-current", "page");
       else o.removeAttribute("aria-current");
     }
+  }
+
+  function changerOnglet(nom) {
+    const quitteAcces = accesEligibilite;
+    if (quitteAcces) reglerAccesEligibilite(false);
+    activerOnglet(nom);
     afficherVue();
     annoncer(`Onglet ${REGLAGES.titres_onglets[nom]} affiché.`);
+    if (quitteAcces) {
+      const adresse = new URL(location.href);
+      adresse.searchParams.delete("eligibilite");
+      history.replaceState(null, "", adresse);
+    }
+  }
+
+  // Zone d'import : tout fichier pour l'éligibilité (un PDF se choisit aussi, pour être refusé avec la raison), sinon .xml
+  const IMPORT_NORMAL = { accept: el.selecteur.accept, bouton: el.boutonOuvrir.textContent, depot: el.texteDepot.textContent };
+  const IMPORT_ELIGIBILITE = { accept: "", bouton: "Choisir un fichier", depot: "Glissez ici le fichier à contrôler (.xml, .pdf…)" };
+  function reglerAccesEligibilite(actif) {
+    accesEligibilite = actif;
+    const textes = actif ? IMPORT_ELIGIBILITE : IMPORT_NORMAL;
+    el.selecteur.accept = textes.accept;
+    el.boutonOuvrir.textContent = textes.bouton;
+    if (!el.texteDepot.querySelector(".nom-fichier")) el.texteDepot.textContent = textes.depot; // garde le nom du fichier ouvert
   }
 
   // Message lu par les lecteurs d'écran (zone #annonce, invisible à l'écran).
@@ -134,7 +160,9 @@
     carte.append(
       p,
       creer("h2", null, "Aucun RSEE ouvert"),
-      creer("p", null, "Ouvrez ou glissez un fichier RSEE (.xml) pour afficher son arborescence.")
+      creer("p", null, accesEligibilite
+        ? "Ouvrez ou glissez un fichier pour savoir s'il peut entrer dans la base du HUB."
+        : "Ouvrez ou glissez un fichier RSEE (.xml) pour afficher son arborescence.")
     );
     el.detail.replaceChildren(carte);
   }
@@ -155,6 +183,7 @@
     const ouverture = ++derniereOuverture;
     const M = REGLAGES.messages;
     el.message.hidden = true;
+    if (accesEligibilite) activerOnglet("eligibilite");
     el.texteDepot.replaceChildren(creer("span", "nom-fichier", fichier.name));
 
     const debut = performance.now();
@@ -199,8 +228,11 @@
       Etat.modele = null;
       el.infoFichier.textContent = INFO_INITIALE;
       el.titreArbre.textContent = TITRE_ARBRE;
-      afficherErreur(texteErreur);
       afficherVide();
+      if (!accesEligibilite) return afficherErreur(texteErreur);
+      el.titreDetail.textContent = REGLAGES.titres_onglets.eligibilite;
+      OngletEligibilite.afficherRefus(fichier.name, texteErreur);
+      annoncer(`${fichier.name} : ${texteErreur}`);
     }
   }
 
@@ -233,5 +265,10 @@
     if (e.dataTransfer.files.length) ouvrir(e.dataTransfer.files[0]);
   });
 
+  if (accesEligibilite) {
+    reglerAccesEligibilite(true);
+    activerOnglet("eligibilite");
+    el.titreDetail.textContent = REGLAGES.titres_onglets.eligibilite;
+  }
   afficherVide();
 })();

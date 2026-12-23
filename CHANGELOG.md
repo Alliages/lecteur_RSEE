@@ -1,5 +1,20 @@
 # CHANGELOG — lecteur_RSEE
 
+## 0.9.27 — 2026-12-23
+
+Éligibilité à la base du HUB : page ouverte par un bouton discret, en bas de l'onglet Graphiques du HUB.
+
+- Filtres appliqués avant l'entrée dans la base, chacun OK, en avertissement ou bloquant : RSEE complet (RSET et
+  RSEnv), impact carbone des lots 2 à 13, Ic construction et Ic énergie sous leur seuil 2022.
+- Verdict par bâtiment : un bâtiment exclu n'exclut pas les autres.
+- Lot vide = absent ou à 0. Lots 12 et 13 vides : avertissement seulement. Lot à 0 mais renseigné par étape du
+  cycle de vie (7 RSEE de test sur 16) : avertissement.
+- Seuil 2022 absent du RSEE : avertissement, sauf si la valeur respecte déjà le seuil donné.
+- Accès direct par l'adresse `index.html?eligibilite` : la page accepte tout fichier (XML, PDF, archive…) et donne
+  aussitôt le résultat ; un fichier qui n'est pas un RSEE est bloqué, avec la raison. Choisir un onglet ramène au
+  lecteur normal et retire `?eligibilite` de l'adresse.
+- Doublons : les 17 champs du Power BI sont affichés, avec la Sref et l'Ic construction ; pas de comparaison.
+
 ## 0.9.26 — 2026-12-21
 
 Graphiques du HUB : confort d'été, DH par groupe.

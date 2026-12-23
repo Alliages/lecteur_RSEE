@@ -2,7 +2,7 @@
 
 <img src="images/logo.svg" alt="Logo" width="120">
 
-[![Version](https://img.shields.io/badge/version-0.9.26-af1d29.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.27-af1d29.svg)](CHANGELOG.md)
 [![Licence](https://img.shields.io/github/license/Alliages/lecteur_RSEE.svg)](LICENSE)
 [![Tout en local](https://img.shields.io/badge/traitement-100%25%20local-brightgreen.svg)](#confidentialité)
 [![Page](https://img.shields.io/badge/page-en%20ligne-ff6800.svg)](https://alliages.github.io/lecteur_RSEE/)
@@ -44,6 +44,9 @@ parcelle, indicateurs face aux seuils, composants, graphiques.
 3. Dans l'**arborescence** à gauche, choisir le projet, un bâtiment, une zone ou la parcelle.
 4. Lire le détail du nœud choisi à droite, et changer d'**onglet** en haut pour une autre lecture du même nœud.
 
+Pour contrôler directement si un fichier peut entrer dans la base du HUB, ouvrir
+https://alliages.github.io/lecteur_RSEE/?eligibilite et y déposer le fichier, quel que soit son format.
+
 Le fichier doit être un RSEE au format XML. Une archive `.zip` est refusée (la décompresser d'abord), ainsi
 qu'un XML qui n'est pas un RSEE : un message explique le problème.
 
@@ -63,7 +66,7 @@ ou mal rattaché à sa zone, et une Sref différente de plus de 1 % entre RSEnv 
 | **Informations** | Opération (n° de permis, dates, avancement), localisation (zone climatique, altitude, zone sismique, sol, carte), acteurs (maîtrise d'ouvrage et d'œuvre, bureaux d'études), bâtiments, zones (usage, Sref, logements, niveaux, ascenseurs) et parcelle. En bas, un schéma montre l'organisation du fichier : bâtiments, zones et groupes (surface, climatisation, catégorie CE1 / CE2). |
 | **Indicateurs** | Exigences par famille (bioclimatique, énergie, carbone, confort d'été), calcul détaillé des seuils (coefficients de modulation), consommation d'énergie finale par poste (somme = Cef, mobilier pour information), heures d'inconfort, risques, et composition de l'Ic. |
 | **Composants** | Impacts par lot et sous-lot, puis tableau de tous les composants et services : fiche, type de donnée, quantité, unité, DVE. Recherche, filtres (contributeur, lot, type de fiche) et tri par colonne. Identifiants INIES en lien vers base-inies.fr. |
-| **Graphiques du HUB** | Graphiques aux couleurs du [HUB des prescripteurs bas carbone](https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/) appliqués au bâtiment ouvert : impact par contributeur et par lot, sous-lots les plus impactants, écarts aux seuils, DH par groupe, fiches par type et par nature, stock de carbone face au label biosourcé. Chaque graphique a son tableau de données (« Voir les données ») et deux boutons d'export : image PNG (titre, logo du HUB, légende) et données CSV pour Excel. |
+| **Graphiques du HUB** | Graphiques aux couleurs du [HUB des prescripteurs bas carbone](https://www.ifpeb.fr/travaux/le-hub-des-prescripteurs-bas-carbone/) appliqués au bâtiment ouvert : impact par contributeur et par lot, sous-lots les plus impactants, écarts aux seuils, DH par groupe, fiches par type et par nature, stock de carbone face au label biosourcé. Chaque graphique a son tableau de données (« Voir les données ») et deux boutons d'export : image PNG (titre, logo du HUB, légende) et données CSV pour Excel. Tout en bas, le bouton « Éligibilité à la base du HUB » ouvre la liste des filtres appliqués avant l'entrée dans la base (OK, avertissement ou bloquant, par bâtiment) et les champs servant à repérer les doublons. |
 
 ![Onglet Indicateurs : calcul des seuils d'une zone](docs/capture_indicateurs.png)
 
@@ -147,6 +150,7 @@ flowchart TD
         comp["composants.js<br/>regroupement, filtres, tri"]
         seu["seuils.js<br/>calcul des seuils, lien outil"]
         gra["graphiques.js<br/>valeurs à tracer"]
+        eli["eligibilite.js<br/>filtres de la base du HUB"]
     end
 
     subgraph interface["Interface"]
@@ -154,7 +158,7 @@ flowchart TD
         tra["graphiques_traces.js<br/>tracés Plotly"]
         exp["export_graphiques.js<br/>image PNG et CSV"]
         plo["plotly-basic.min.js<br/>chargé à la demande"]
-        ong["onglet_synthese.js<br/>onglet_informations.js<br/>onglet_indicateurs.js<br/>onglet_composants.js<br/>onglet_graphiques.js"]
+        ong["onglet_synthese.js<br/>onglet_informations.js<br/>onglet_indicateurs.js<br/>onglet_composants.js<br/>onglet_graphiques.js<br/>onglet_eligibilite.js"]
         int["interface.js<br/>import, arborescence, navigation"]
     end
 
@@ -186,6 +190,9 @@ flowchart TD
     comp --> ong
     seu --> ong
     gra --> tra
+    lec --> eli
+    gra --> eli
+    eli --> ong
     plo --> tra
     tra --> ong
     regg --> exp
@@ -217,11 +224,12 @@ flowchart TD
 | `js/composants.js` | Regroupement des lignes d'un bâtiment (fusion des lignes identiques entre zones), filtres et tri. |
 | `js/seuils.js` | Mise en forme de la modulation des seuils lue dans le RSEE, contrôle de l'écart, lien vers l'outil externe. |
 | `js/graphiques.js` | Calculs des graphiques (sommes, comptages, comparaisons) à partir du modèle. |
+| `js/eligibilite.js` | Filtres d'entrée dans la base du HUB (RSEE complet, lots, seuils 2022) et champs servant à repérer les doublons. |
 | `js/graphiques_traces.js` | Tracé Plotly des graphiques 2 à 8 pour un bâtiment. |
 | `js/export_graphiques.js` | Export d'un graphique : image PNG composée comme à l'écran, données CSV (point-virgule, virgule décimale). |
 | `js/plotly-basic.min.js` | Bibliothèque Plotly.js basic 2.35.2. |
 | `js/interface_commun.js` | Éléments communs : icônes, état du modèle ouvert, légendes, sections, tableaux. |
-| `js/onglet_*.js` | Un fichier par onglet : synthèse, informations, indicateurs, composants, graphiques. |
+| `js/onglet_*.js` | Un fichier par onglet : synthèse, informations, indicateurs, composants, graphiques ; et la page d'éligibilité, ouverte depuis les graphiques. |
 | `js/interface.js` | Import (sélection, glisser-déposer), arborescence, navigation entre onglets. |
 | `donnees/` | Sources CSV et TXT des nomenclatures, codes et départements ; `indicateurs_acv_RSEE.csv` documente les indicateurs ACV. |
 | `images/` | Logos et icône d'onglet. |

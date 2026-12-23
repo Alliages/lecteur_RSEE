@@ -9,7 +9,7 @@
 
 const REGLAGES = {
   // Version affichée (doit rester identique au fichier VERSION)
-  version: "0.9.26",
+  version: "0.9.27",
 
   // Extensions acceptées à l'import
   extensions_acceptees: [".xml"],
@@ -45,7 +45,7 @@ const REGLAGES = {
   // Titre du panneau de droite selon l'onglet actif
   titres_onglets: {
     synthese: "Synthèse", informations: "Informations", indicateurs: "Indicateurs", composants: "Composants",
-    graphiques: "Graphiques du HUB",
+    graphiques: "Graphiques du HUB", eligibilite: "Éligibilité",
   },
 
   // Libellés des statuts : verdict réglementaire (bâtiment, groupe DH)
@@ -86,6 +86,10 @@ const REGLAGES = {
   // Place laissée au-delà de la plus grande valeur : barres d'écart et jauges
   echelle_ecarts: 1.05,
   echelle_jauge: 1.15,
+
+  // Éligibilité à la base du HUB : lots non contrôlés, et lots dont l'absence n'exclut pas un
+  // bâtiment (12 : appareils élévateurs, 13 : production locale d'électricité)
+  eligibilite: { lots_ignores: ["1"], lots_facultatifs: ["12", "13"] },
 
   // Libellés des messages d'erreur à l'import, et du DH absent
   messages: {
